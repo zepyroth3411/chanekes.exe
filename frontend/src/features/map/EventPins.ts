@@ -21,7 +21,11 @@ export function createEventPins(
   const pins = new Map<string, EventPin>();
   let destroyed = false;
 
-  function notify() { if (!destroyed) onEventsChanged([...pins.values()].map(pin => pin.event)); }
+  function notify() {
+    if (destroyed) return;
+    onEventsChanged([...pins.values()].map(pin => pin.event));
+    window.dispatchEvent(new Event("nexus:events-changed"));
+  }
 
   function refresh() {
     if (destroyed) return;
