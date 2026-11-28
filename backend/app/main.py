@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routes.roads import router as roads_router
+from app.routes.superintelligence import router as super_router
 
 
 app = FastAPI(
@@ -23,6 +24,7 @@ app.add_middleware(
 
 
 app.include_router(roads_router)
+app.include_router(super_router)
 
 
 @app.get("/health")
