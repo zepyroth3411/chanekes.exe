@@ -1,5 +1,5 @@
 import maplibregl from "maplibre-gl";
-import { getUrbanEvents, resolveUrbanEvent, type UrbanEvent } from "@/lib/api";
+import { getUrbanEvents, type UrbanEvent } from "@/lib/api";
 
 interface CircleMetrics { cx: number; cy: number; radius: number }
 interface EventPin { marker: maplibregl.Marker; popup: maplibregl.Popup; preview: maplibregl.Popup; event: UrbanEvent }
@@ -44,6 +44,18 @@ export function createEventPins(
   let currentSnapshot: string | null = null;
   let mutationEpoch = 0;
   let lastSuccessAt: number | null = null;
+
+  // Keep a single incident card open across hover and click interactions.
+  function closeOtherCards(exceptId: string) {
+    for (const [id, pin] of pins) {
+      if (id === exceptId) {
+        pin.preview.remove();
+      } else {
+        pin.popup.remove();
+        pin.preview.remove();
+      }
+    }
+  }
 
   function report(status: EventSyncStatus) {
     if (!destroyed) onSyncState({ status, lastSuccessAt });
@@ -98,64 +110,92 @@ export function createEventPins(
     el.style.cssText = "width:32px;height:38px;border:0;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0";
     el.innerHTML = `<svg width="32" height="38" viewBox="0 0 32 38" xmlns="http://www.w3.org/2000/svg"><path d="M16 1 C7 1 2 7 2 16 C2 25 16 37 16 37 C16 37 30 25 30 16 C30 7 25 1 16 1Z" fill="${color}" stroke="white" stroke-width="2"/><circle cx="16" cy="15" r="10" fill="rgba(0,0,0,.18)"/><text x="16" y="20" text-anchor="middle" font-size="16" font-weight="bold" fill="white">${icon}</text></svg>`;
 
-    const content = document.createElement("div");
-    content.style.cssText = "min-width:205px;max-width:270px;color:#0f172a;font-family:sans-serif";
-    const title = document.createElement("strong");
-    title.textContent = event.title;
-    const details = document.createElement("p");
-    details.style.margin = "6px 0";
-    details.textContent = `${event.category} · ${event.severity} · ${event.impact_radius_m ?? 0} m`;
-    const reporter = document.createElement("p");
-    reporter.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;color:#0f766e";
-    reporter.textContent = `Reportado por: ${event.reporter_name || "Usuario anterior"}`;
-    const description = document.createElement("p");
-    description.textContent = event.description ?? "Sin descripción";
-    const source = document.createElement("small");
-    source.textContent = event.source === "simulation" ? "Simulación" : `Origen: ${event.source}`;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Resolver incidente";
-    button.style.cssText = "display:block;margin-top:12px;padding:7px 10px;border:0;border-radius:6px;color:white;background:#0f766e;cursor:pointer";
-    const feedback = document.createElement("small");
-    feedback.style.cssText = "display:block;margin-top:4px;color:#b91c1c";
-    content.append(title, reporter, details, description, source, button, feedback);
+    function element<K extends keyof HTMLElementTagNameMap>(
+      tag: K, className: string, text?: string,
+    ): HTMLElementTagNameMap[K] {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
 
-    const popup = new maplibregl.Popup({ offset: 28, closeButton: true }).setDOMContent(content);
-    const quick = document.createElement("div");
-    quick.style.cssText = "color:#0f172a;font-family:system-ui,sans-serif;min-width:175px;max-width:230px";
-    const quickTitle = document.createElement("strong");
-    quickTitle.style.cssText = "display:block;font-size:13px;line-height:1.3";
-    quickTitle.textContent = event.title;
-    const quickReporter = document.createElement("p");
-    quickReporter.style.cssText = "margin:6px 0 3px;font-size:12px;color:#0f766e;font-weight:600";
-    quickReporter.textContent = `Reportado por: ${event.reporter_name || "Usuario anterior"}`;
-    const quickSummary = document.createElement("p");
-    quickSummary.style.cssText = "margin:0;font-size:11px;color:#475569";
-    quickSummary.textContent = `${CATEGORY_LABELS[event.category] ?? "Otro"} · ${SEVERITY_LABELS[event.severity] ?? event.severity} · ${event.impact_radius_m ?? 0} m`;
-    const quickDescription = document.createElement("p");
-    quickDescription.style.cssText = "margin:6px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere";
-    quickDescription.textContent = event.description
-      ? (event.description.length > 110 ? `${event.description.slice(0, 110)}…` : event.description)
-      : "Sin descripción";
-    const quickHint = document.createElement("small");
-    quickHint.style.cssText = "display:block;margin-top:6px;color:#64748b";
-    quickHint.textContent = "Haz clic para ver más";
-    quick.append(quickTitle, quickReporter, quickSummary, quickDescription, quickHint);
-    const preview = new maplibregl.Popup({ offset: 26, closeButton: false, closeOnClick: true, className: "nexus-incident-preview" })
-      .setDOMContent(quick);
+    const category = CATEGORY_LABELS[event.category] ?? "Otro";
+    const severity = SEVERITY_LABELS[event.severity] ?? event.severity;
+    const reporterName = event.reporter_name?.trim() || "Usuario anterior";
+    const createdAt = new Date(event.created_at);
+    const dateText = Number.isFinite(createdAt.getTime())
+      ? createdAt.toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })
+      : "Fecha no disponible";
+
+    const content = element("article", "nexus-incident-card");
+    const header = element("div", "nexus-incident-card__header");
+    const eyebrow = element("div", "nexus-incident-card__eyebrow");
+    const dot = element("span", "nexus-incident-card__dot");
+    dot.style.backgroundColor = color;
+    eyebrow.append(dot, element("span", "", category.toUpperCase()));
+    const status = element("span", "nexus-incident-card__status",
+      event.status === "active" ? "ACTIVO" : "RESUELTO");
+    header.append(eyebrow, status);
+
+    const title = element("h3", "nexus-incident-card__title", event.title);
+    const meta = element("div", "nexus-incident-card__meta");
+    meta.append(
+      element("span", "nexus-incident-card__chip", `Severidad ${severity.toLowerCase()}`),
+      element("span", "nexus-incident-card__chip", `Radio ${event.impact_radius_m ?? 0} m`),
+    );
+    const description = element("p", "nexus-incident-card__description",
+      event.description?.trim() || "Sin descripción adicional.");
+    const footer = element("div", "nexus-incident-card__footer");
+    const reporter = element("div", "nexus-incident-card__reporter");
+    const avatar = element("span", "nexus-incident-card__avatar", reporterName.charAt(0).toUpperCase());
+    const byline = element("div", "nexus-incident-card__byline");
+    byline.append(
+      element("span", "nexus-incident-card__small", "Reportado por"),
+      element("strong", "nexus-incident-card__name", reporterName),
+    );
+    reporter.append(avatar, byline);
+    footer.append(reporter, element("time", "nexus-incident-card__time", dateText));
+    const note = element("div", "nexus-incident-card__note", event.source === "simulation"
+      ? "Escenario simulado · No representa tráfico en tiempo real"
+      : `Origen del registro: ${event.source}`);
+    content.append(header, title, meta, description, footer, note);
+    const popup = new maplibregl.Popup({
+      offset: 29, closeButton: true, className: "nexus-incident-popup", maxWidth: "340px",
+    }).setDOMContent(content);
+
+    const quick = element("div", "nexus-incident-card nexus-incident-card--preview");
+    const quickTop = element("div", "nexus-incident-card__eyebrow");
+    const quickDot = element("span", "nexus-incident-card__dot");
+    quickDot.style.backgroundColor = color;
+    quickTop.append(quickDot, element("span", "", category.toUpperCase()));
+    quick.append(
+      quickTop,
+      element("h3", "nexus-incident-card__title", event.title),
+      element("p", "nexus-incident-card__preview-byline",
+        `Por ${reporterName} · ${severity.toLowerCase()} · ${event.impact_radius_m ?? 0} m`),
+      element("p", "nexus-incident-card__preview-description",
+        event.description?.trim()
+          ? (event.description.trim().length > 105
+            ? `${event.description.trim().slice(0, 105)}…`
+            : event.description.trim())
+          : "Sin descripción adicional."),
+      element("span", "nexus-incident-card__hint", "Clic para ver detalles"),
+    );
+    const preview = new maplibregl.Popup({
+      offset: 26, closeButton: false, closeOnClick: true,
+      className: "nexus-incident-popup nexus-incident-popup--preview", maxWidth: "270px",
+    }).setDOMContent(quick);
+
     const hoverAllowed = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    function showPreview() {
+      if (destroyed || pins.get(event.id)?.event.status !== "active" || popup.isOpen()) return;
+      closeOtherCards(event.id);
+      preview.setLngLat([longitude, latitude]).addTo(map);
+    }
     if (hoverAllowed) {
-      el.addEventListener("pointerenter", () => {
-        if (!destroyed && pins.get(event.id)?.event.status === "active" && !popup.isOpen()) {
-          preview.setLngLat([longitude, latitude]).addTo(map);
-        }
-      });
+      el.addEventListener("pointerenter", showPreview);
       el.addEventListener("pointerleave", () => preview.remove());
-      el.addEventListener("focus", () => {
-        if (!destroyed && pins.get(event.id)?.event.status === "active" && !popup.isOpen()) {
-          preview.setLngLat([longitude, latitude]).addTo(map);
-        }
-      });
+      el.addEventListener("focus", showPreview);
       el.addEventListener("blur", () => preview.remove());
     }
 
@@ -163,29 +203,9 @@ export function createEventPins(
       .setLngLat([longitude, latitude]).addTo(map);
     el.addEventListener("click", e => {
       e.stopPropagation();
-      if (pins.get(event.id)?.event.status === "active") {
-        preview.remove();
-        popup.setLngLat([longitude, latitude]).addTo(map);
-      }
-    });
-    button.addEventListener("click", async () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      button.textContent = "Resolviendo...";
-      try {
-        const resolved = await resolveUrbanEvent(event.id);
-        if (destroyed) return;
-        mutationEpoch++;
-        upsert(resolved);
-        popup.remove();
-        currentSnapshot = snapshot([...pins.values()].map(pin => pin.event));
-        notify();
-        refresh();
-      } catch (error) {
-        feedback.textContent = error instanceof Error ? error.message : "No se pudo resolver";
-        button.disabled = false;
-        button.textContent = "Reintentar";
-      }
+      if (pins.get(event.id)?.event.status !== "active") return;
+      closeOtherCards(event.id);
+      popup.setLngLat([longitude, latitude]).addTo(map);
     });
     pins.set(event.id, { marker, popup, preview, event });
   }
