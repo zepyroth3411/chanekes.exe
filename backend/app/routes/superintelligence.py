@@ -1,0 +1,63 @@
+"""HTTP contract for the NEXUS road engine."""
+from typing import Literal
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, model_validator
+from app.services.superintelligence import get_engine, run_scenario, suggest, UnknownSegment
+
+router = APIRouter(prefix='/superintelligence', tags=['SuperInteligence'])
+
+
+class RoadChange(BaseModel):
+    segment_id: str = Field(min_length=1, max_length=256)
+    status: Literal['normal', 'congested', 'blocked']
+
+
+class AnalysisRequest(RoadChange):
+    congestion_factor: float = Field(default=2.0, ge=1, le=10, allow_inf_nan=False)
+
+
+class ScenarioRequest(BaseModel):
+    changes: list[RoadChange] = Field(min_length=1, max_length=10)
+    congestion_factor: float = Field(default=2.0, ge=1, le=10, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def unique_segments(self):
+        if len({c.segment_id for c in self.changes}) != len(self.changes):
+            raise ValueError('Duplicate segment IDs')
+        return self
+
+
+def execute(changes, factor):
+    try:
+        return run_scenario(changes, factor)
+    except UnknownSegment as exc:
+        raise HTTPException(404, detail=f'Unknown segment: {exc}') from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, detail='Road network or status unavailable') from exc
+
+
+@router.get('/health')
+def health():
+    try:
+        engine = get_engine()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, detail='Road network unavailable') from exc
+    return {'status': 'ok', 'nodes': len(engine.nodes), 'segments': len(engine.segments),
+            'decision_model': 'not_configured', 'generator_model': 'not_configured',
+            'recommendation_mode': 'rules'}
+
+
+@router.post('/analyze')
+def analyze(request: AnalysisRequest):
+    return execute({request.segment_id: request.status}, request.congestion_factor)
+
+
+@router.post('/simulate')
+def simulate(request: ScenarioRequest):
+    return execute({c.segment_id: c.status for c in request.changes}, request.congestion_factor)
+
+
+@router.post('/recommend')
+def recommend(request: ScenarioRequest):
+    result = execute({c.segment_id: c.status for c in request.changes}, request.congestion_factor)
+    return {'analysis': result, **suggest(result)}
