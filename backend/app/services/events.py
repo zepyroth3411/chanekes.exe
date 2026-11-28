@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -15,6 +16,12 @@ logger = logging.getLogger("nexus.events")
 DATA_DIR = Path(os.getenv("NEXUS_DATA_DIR", str(Path(__file__).resolve().parents[2] / "data")))
 EVENTS_FILE = DATA_DIR / "events.json"
 _EVENTS_LOCK = Lock()
+_PUBLIC_WINDOW_SECONDS = 15 * 60
+_GLOBAL_WINDOW_SECONDS = 60 * 60
+_PUBLIC_LIMIT = 3
+_GLOBAL_LIMIT = 60
+_PUBLIC_REPORTS: dict[UUID, list[float]] = {}
+_GLOBAL_REPORTS: list[float] = []
 
 
 def _read_events() -> list[UrbanEvent]:
@@ -68,6 +75,41 @@ def create_event(data: EventCreate) -> UrbanEvent:
         event.id, event.category.value, event.impact_radius_m,
     )
     return event
+
+
+
+def create_public_event(data: EventCreate, visitor_id: UUID) -> UrbanEvent:
+    """Rate-limit anonymous reports atomically with their file writes.
+
+    The counters live in this single Core process; they reset on deployment.
+    Anonymous browser UUIDs are not authenticated identities.
+    """
+    now = time.monotonic()
+    with _EVENTS_LOCK:
+        _GLOBAL_REPORTS[:] = [t for t in _GLOBAL_REPORTS if now - t < _GLOBAL_WINDOW_SECONDS]
+        for key, timestamps in list(_PUBLIC_REPORTS.items()):
+            valid = [t for t in timestamps if now - t < _PUBLIC_WINDOW_SECONDS]
+            if valid:
+                _PUBLIC_REPORTS[key] = valid
+            else:
+                del _PUBLIC_REPORTS[key]
+
+        if len(_GLOBAL_REPORTS) >= _GLOBAL_LIMIT:
+            raise ValueError("global_limit")
+        if len(_PUBLIC_REPORTS.get(visitor_id, [])) >= _PUBLIC_LIMIT:
+            raise ValueError("rate_limit")
+
+        stamp = datetime.now(timezone.utc)
+        event = UrbanEvent(
+            **data.model_dump(), id=uuid4(), status=EventStatus.ACTIVE,
+            created_at=stamp, updated_at=stamp,
+        )
+        events = _read_events()
+        events.append(event)
+        _save_events(events)
+        _GLOBAL_REPORTS.append(now)
+        _PUBLIC_REPORTS.setdefault(visitor_id, []).append(now)
+        return event
 
 
 def resolve_event(event_id: UUID) -> UrbanEvent | None:

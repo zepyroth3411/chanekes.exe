@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from uuid import uuid4
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -23,6 +24,9 @@ class EventTests(unittest.TestCase):
         self.path_patch.start()
         self.dir_patch.start()
         self.client = TestClient(app)
+        with service._EVENTS_LOCK:
+            service._PUBLIC_REPORTS.clear()
+            service._GLOBAL_REPORTS.clear()
         self.payload = {
             "title": "Accidente de prueba",
             "category": "accident",
@@ -71,6 +75,26 @@ class EventTests(unittest.TestCase):
         self.assertEqual(impact["affected_count"], 2)
         self.assertEqual(impact["manual_segment_ids"], ["segmento-manual"])
         self.assertEqual(self.client.get(f"/events/{created['id']}").json()["status"], "active")
+
+    def test_public_report_has_name_and_limited_quota(self):
+        visitor = str(uuid4())
+        payload = {**self.payload, "reporter_name": "Brandon", "visitor_id": visitor}
+        for _ in range(3):
+            result = self.client.post("/events/public", json=payload)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()["reporter_name"], "Brandon")
+        fourth = self.client.post("/events/public", json=payload)
+        self.assertEqual(fourth.status_code, 429)
+        self.assertEqual(len(self.client.get("/events").json()), 3)
+        another = self.client.post("/events/public", json={**payload, "visitor_id": str(uuid4())})
+        self.assertEqual(another.status_code, 201)
+
+    def test_public_report_requires_name_and_simulation(self):
+        visitor = str(uuid4())
+        payload = {**self.payload, "visitor_id": visitor}
+        self.assertEqual(self.client.post("/events/public", json=payload).status_code, 422)
+        external = {**payload, "reporter_name": "Visitante", "source": "external"}
+        self.assertEqual(self.client.post("/events/public", json=external).status_code, 422)
 
     def test_reject_invalid_radius(self):
         invalid = {**self.payload, "impact_radius_m": 1001}
