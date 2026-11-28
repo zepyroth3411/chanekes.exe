@@ -17,7 +17,7 @@ def recent_events(events, now, minutes=15):
             raise ValueError("Event timestamp requires timezone")
         if event["status"] == "active" and now - timedelta(minutes=minutes) <= stamp <= now:
             unique[str(event["id"])] = event
-    return sorted(unique.values(), key=lambda e: str(e["id"]))
+    return sorted(unique.values(), key=lambda e: (datetime.fromisoformat(str(e["created_at"]).replace("Z", "+00:00")), str(e["id"])), reverse=True)
 
 
 def distance(a, b):
@@ -44,7 +44,7 @@ def context(event, engine, spatial, recent=()):
     for sid in known:
         u, v, _, _ = engine.segments[sid][0]
         props = engine.context.describe(sid, u, v)
-        if props["weak_bridge"]:
+        if any(engine.context.describe(sid, a, b)["weak_bridge"] for a, b, _, _ in engine.segments[sid]):
             vulnerable.add(sid)
         if props["highway"]:
             types[str(props["highway"])] += 1
@@ -54,7 +54,7 @@ def context(event, engine, spatial, recent=()):
             continue
         if other["category"] != category or other["source"] != event["source"]:
             continue
-        if ids.intersection(other["location"].get("segment_ids", [])) or distance(location, other["location"]) <= 200:
+        if distance(location, other["location"]) <= 200 or set(known).intersection(linked(other)):
             related.append(str(other["id"]))
     return {"event_id": str(event["id"]), "category": category,
             "reported_severity": severity, "status": status,
