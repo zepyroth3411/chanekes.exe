@@ -1,10 +1,12 @@
 """Directed road analysis; no writes to the source network."""
+import os
 from collections import defaultdict
 from functools import lru_cache
 from heapq import heappop, heappush
 from math import isfinite
 from typing import Literal, Mapping, Any
-from app.services.roads import load_master_network, read_road_statuses
+from app.services.roads import load_master_network, read_road_statuses, MASTER_GRAPH, MASTER_GEOJSON
+from app.services.osm_metadata import load_metadata
 from app.services.topology import RoadContext
 
 
@@ -17,7 +19,7 @@ class UnknownSegment(ValueError):
 
 
 class RoadEngine:
-    def __init__(self, graph, features=()):
+    def __init__(self, graph, features=(), metadata=None):
         self.nodes = {n['id'] for n in graph['nodes']}
         self.links = defaultdict(list)
         self.segments = defaultdict(list)
@@ -30,7 +32,7 @@ class RoadEngine:
             self.links[u].append(edge)
             self.segments[sid].append(edge)
 
-        self.context = RoadContext(graph, features)
+        self.context = RoadContext(graph, features, metadata)
 
     def route(self, origin, target, states, factor):
         costs = {origin: 0.0}
@@ -115,7 +117,9 @@ class RoadEngine:
 @lru_cache(maxsize=1)
 def get_engine():
     collection, graph = load_master_network()
-    return RoadEngine(graph, collection['features'])
+    path = os.getenv('NEXUS_OSM_METADATA')
+    metadata = load_metadata(path, MASTER_GRAPH, MASTER_GEOJSON) if path else None
+    return RoadEngine(graph, collection['features'], metadata)
 
 
 def run_scenario(changes, factor):
