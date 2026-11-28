@@ -2,10 +2,12 @@
 from collections import defaultdict
 from math import isfinite
 import networkx as nx
+from app.services.osm_metadata import model_tags
 
 
 class RoadContext:
-    def __init__(self, graph, features=()):
+    def __init__(self, graph, features=(), metadata=None):
+        self.metadata = metadata or {}
         self.properties = {}
         for feature in features:
             props = feature["properties"]
@@ -30,7 +32,7 @@ class RoadContext:
     def describe(self, sid, u, v):
         props = self.properties.get(sid, {})
         pair = frozenset((u, v))
-        return {
+        result = {
             "name": props.get("name"),
             "highway": props.get("highway"),
             "osmid": props.get("osmid"),
@@ -46,6 +48,12 @@ class RoadContext:
             "origin_cut_node": u in self.cut_nodes,
             "target_cut_node": v in self.cut_nodes,
         }
+
+        if self.metadata:
+            result["osm_attributes"] = self.metadata.get("segments", {}).get(sid, {})
+            result["origin_osm_tags"] = self.metadata.get("nodes", {}).get(u, {})
+            result["target_osm_tags"] = self.metadata.get("nodes", {}).get(v, {})
+        return result
 
     def coordinates(self, node):
         data = self.nodes[node]
@@ -63,6 +71,8 @@ def model_context(item):
         "origin_cut_node", "target_cut_node", "origin_out_neighbors",
         "target_in_neighbors", "parallel_segment_count", "reverse_connection"
     ) if k in context}
+    if context.get("osm_attributes"):
+        result["osm_attributes"] = model_tags(context["osm_attributes"])
     for key in ("name", "highway"):
         if result.get(key) is not None:
             result[key] = str(result[key])[:100]
