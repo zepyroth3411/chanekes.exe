@@ -5,6 +5,8 @@ import os
 from math import isfinite
 from urllib.request import Request, urlopen
 
+from app.services.topology import model_context
+
 log = logging.getLogger("nexus.decision")
 MODEL = "laya:multilingual"
 NOTES = {
@@ -19,7 +21,7 @@ def configured():
 
 
 def choose(item, endpoint):
-    facts = {k: item[k] for k in ("new_status", "impact", "lost_connection", "cost_change_pct")}
+    facts = model_context(item)
     facts["route_exists"] = item["after"] is not None
     payload = {
         "model": MODEL,
@@ -60,7 +62,7 @@ def enrich(result, baseline, chooser=choose):
             try:
                 action, score = chooser(item, endpoint)
                 if action in NOTES and isfinite(score) and 0.6 <= score <= 1:
-                    if item["impact"] != "medium" or action != "monitor":
+                    if original["action"] != "review_detour" and item["impact"] != "medium" or action != "monitor":
                         rec.update(action=action, note=NOTES[action],
                                    decision_source="laya", model_score=score)
                         used += 1
