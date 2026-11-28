@@ -1,7 +1,10 @@
 """Integrated incident evaluation: explicit hypothetical changes over a read-only road graph."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Annotated
+from functools import lru_cache
+import hashlib
+from app.services.roads import MASTER_GRAPH, MASTER_GEOJSON
 from uuid import UUID
 from datetime import datetime, timezone
 from app.services.observations import list_for_event
@@ -29,7 +32,8 @@ class EventEvaluationRequest(BaseModel):
     contract_version: Literal["1.0"] = "1.0"
     scenario_id: str = Field(min_length=1, max_length=80)
     changes: list[HypotheticalChange] = Field(min_length=1, max_length=10)
-    baseline: dict[str, RoadStatus] = Field(default_factory=dict, max_length=100)
+    baseline: dict[Annotated[str, Field(min_length=1, max_length=256)], RoadStatus] = Field(default_factory=dict, max_length=100)
+    historical: bool = False
     congestion_factor: float = Field(default=2, ge=1, le=10, allow_inf_nan=False)
 
     @model_validator(mode="after")
@@ -37,6 +41,23 @@ class EventEvaluationRequest(BaseModel):
         if len({c.segment_id for c in self.changes}) != len(self.changes):
             raise ValueError("Los segmentos de un escenario deben ser únicos")
         return self
+
+
+class InsufficientData(ValueError):
+    pass
+
+
+class EventReviewRequired(ValueError):
+    pass
+
+
+@lru_cache(maxsize=1)
+def graph_revision():
+    digest = hashlib.sha256()
+    for path in (MASTER_GRAPH, MASTER_GEOJSON):
+        with path.open('rb') as stream:
+            digest.update(hashlib.file_digest(stream, 'sha256').digest())
+    return digest.hexdigest()
 
 
 class EventOutsideScope(ValueError):
@@ -50,6 +71,8 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
 
     valid_ids, _, _, _ = collect_event_candidates(event)
     allowed = set(valid_ids)
+    if not allowed:
+        raise InsufficientData('No valid event candidates')
     selected_ids = {c.segment_id for c in request.changes}
     if not selected_ids.issubset(allowed):
         raise EventOutsideScope("Un segmento seleccionado no pertenece al impacto del evento")
@@ -65,12 +88,18 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         )
         for c in request.changes
     }
-    engine = get_engine()
-    analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor)
-    advice = suggest(analysis)
     observations = list_for_event(event_id) or []
     context = build_context(event.model_dump(mode='json'), [o.model_dump(mode='json') for o in observations[-200:]], datetime.now(timezone.utc))
     context['observations_omitted'] = max(0, len(observations)-200)
+    context['historical'] = request.historical
+    life = context['lifecycle']
+    if not request.historical and (not life['timeline_valid'] or life['freshness'] == 'stale'):
+        raise EventReviewRequired('Event timeline requires review; historical evaluation is available')
+    if not request.historical and event.status == 'resolved' and any(c.effect in ('closed', 'reduced_capacity') for c in request.changes):
+        raise EventReviewRequired('Resolved event requires historical mode for new restrictions')
+    engine = get_engine()
+    analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor)
+    advice = suggest(analysis)
     return {
         "contract_version": "1.0",
         "event_id": str(event_id),
@@ -90,6 +119,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         "status": "completed",
         "event_context": context,
         "event_revision": event.updated_at.isoformat(),
+        "graph_revision": graph_revision(),
         "requires_review": True,
         "model_execution": {"decision": {"status": "not_requested"}, "generator": {"status": "not_requested"}},
         "metrics": {"evaluated_directions": len(analysis["results"]), "lost_connections": sum(x["lost_connection"] for x in analysis["results"]), "recovered_connections": sum(x["recovered_connection"] for x in analysis["results"])},

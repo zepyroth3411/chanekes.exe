@@ -48,6 +48,9 @@ class EvaluationTests(unittest.TestCase):
         })
         self.assertEqual(event.status_code, 201, event.text)
         self.id = event.json()["id"]
+        revision = patch('app.services.event_evaluation.graph_revision', return_value='test-graph')
+        revision.start()
+        self.addCleanup(revision.stop)
 
     def tearDown(self):
         for p in reversed(self.patches):
