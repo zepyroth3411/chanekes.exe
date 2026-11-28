@@ -18,12 +18,18 @@ export default function Home() {
   const [draftName, setDraftName] = useState("");
 
   useEffect(() => {
-    try {
-      const name = window.localStorage.getItem("nexus:visitor-name");
-      if (name && name.trim().length >= 2) setVisitorName(name.trim());
-    } catch {
-      // Browsers with disabled local storage can still enter a temporary name.
-    }
+    let active = true;
+    // Restore the browser's preferred nickname after hydration.
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const name = window.localStorage.getItem("nexus:visitor-name");
+        if (name && name.trim().length >= 2) setVisitorName(name.trim());
+      } catch {
+        // Browsers with disabled local storage can still enter a temporary name.
+      }
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
