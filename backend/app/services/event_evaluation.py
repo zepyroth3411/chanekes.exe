@@ -12,6 +12,7 @@ from uuid import UUID
 from datetime import datetime, timezone
 from app.services.observations import list_for_event
 from app.services.evaluation_context import build_context
+from app.services.event_lifecycle import normalized
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -103,6 +104,22 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     engine = get_engine()
     analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor, deadline=monotonic()+5.0)
     advice = suggest(analysis)
+    address = normalized(event.location.address)
+    context['address_candidate_ids'] = sorted({x['segment_id'] for x in analysis['results']
+        if address and (name := normalized(x['road_context'].get('name'))) and name != 'sin nombre'
+        and ' '+name+' ' in ' '+address+' '})
+    flags = []
+    if context['observations_after_resolution']:
+        flags.append('observations_after_resolution')
+    if context['spatial_mismatch_count']:
+        flags.append('observation_spatial_mismatch')
+    if context['observations_omitted']:
+        flags.append('observation_context_truncated')
+    if life['freshness'] == 'stale':
+        flags.append('stale_event_historical_only')
+    if context['text_signals']['mentions'] or context['observation_text_mentions']:
+        flags.append('unverified_text_requires_review')
+    context['review_flags'] = flags
     output = {
         "contract_version": "1.0",
         "event_id": str(event_id),

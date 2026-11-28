@@ -10,7 +10,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services import events
+from app.services import events, observations, roads
 from app.services.superintelligence import RoadEngine
 
 
@@ -32,6 +32,9 @@ class EvaluationTests(unittest.TestCase):
         self.patches = [
             patch.object(events, "DATA_DIR", self.dir),
             patch.object(events, "EVENTS_FILE", self.dir / "events.json"),
+            patch.object(observations, "DATA_DIR", self.dir),
+            patch.object(observations, "OBSERVATIONS_FILE", self.dir / "observations.json"),
+            patch.object(roads, "STATUS_FILE", self.dir / "road_status.json"),
         ]
         for p in self.patches:
             p.start()
@@ -115,6 +118,28 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(outside.status_code, 422)
         self.assertEqual(self.client.post(f"/events/{uuid4()}/evaluate",
             json=self.payload()).status_code, 404)
+
+    def test_four_sources_and_no_writes(self):
+        from datetime import datetime, timezone
+        for source in ("camera", "sensor", "citizen", "news"):
+            response = self.client.post(f"/events/{self.id}/observations", json={
+                "source_type": source, "source_reference": f"demo-{source}",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "summary": "Posible cierre simulado"})
+            self.assertEqual(response.status_code, 201, response.text)
+        (self.dir / "road_status.json").write_text('{"x":{"status":"blocked"}}')
+        before = {p.name: p.read_bytes() for p in self.dir.iterdir()}
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            result = self.client.post(f"/events/{self.id}/evaluate", json=self.payload())
+        self.assertEqual(result.status_code, 200, result.text)
+        context = result.json()["event_context"]
+        self.assertEqual(context["source_counts"], {"camera":1,"sensor":1,"citizen":1,"news":1})
+        self.assertEqual(context["verification_status"], "unverified")
+        self.assertEqual(context["observation_text_mentions"]["closure_mention"], 4)
+        self.assertEqual(result.json()["analysis"]["baseline_states"], {})
+        self.assertEqual({p.name: p.read_bytes() for p in self.dir.iterdir()}, before)
 
     def test_insufficient_data(self):
         with patch("app.services.event_evaluation.collect_event_candidates",
