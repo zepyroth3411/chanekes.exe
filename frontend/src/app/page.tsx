@@ -150,11 +150,11 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
+    <main className="min-h-screen min-w-0 overflow-x-hidden bg-slate-950 text-slate-100">
       {/* Encabezado */}
-      <header className="flex items-center justify-between border-b border-slate-800 px-6 py-5 md:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-4 sm:px-6 md:px-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-[0.2em]">
+          <h1 className="text-xl font-bold tracking-[0.16em] sm:text-2xl sm:tracking-[0.2em]">
             NEXUS
           </h1>
 
@@ -164,22 +164,22 @@ export default function Home() {
         </div>
 
         {/* Estado de conexión */}
-        <div className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 sm:gap-3 sm:px-4">
           <span
             className={`h-2.5 w-2.5 rounded-full ${currentStatus.color}`}
           />
 
-          <span className="text-sm text-slate-300">
+          <span className="text-xs whitespace-nowrap text-slate-300 sm:text-sm">
             {currentStatus.label}
           </span>
-          <span className="ml-2 border-l border-slate-700 pl-3 text-xs text-cyan-300">
+          <span className="ml-1 whitespace-nowrap border-l border-slate-700 pl-2 text-[11px] text-cyan-300 sm:ml-2 sm:pl-3 sm:text-xs">
             {online === null ? "Conectados: —" : `Conectados: ${online}`}
           </span>
         </div>
       </header>
 
       {/* Centro de operaciones */}
-      <section className="space-y-6 p-6 md:p-8">
+      <section className="space-y-4 p-3 sm:space-y-6 sm:p-6 md:p-8">
         <div>
           <h2 className="text-xl font-semibold">
             Centro de operaciones
@@ -191,17 +191,17 @@ export default function Home() {
         </div>
 
         {/* Indicadores generales */}
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
           {modules.map((module) => (
             <div
               key={module.name}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-6"
+              className="min-w-0 rounded-xl border border-slate-800 bg-slate-900 p-3 sm:p-6"
             >
-              <p className="text-sm text-slate-400">
+              <p className="text-[11px] leading-tight text-slate-400 sm:text-sm">
                 {module.name}
               </p>
 
-              <p className="mt-3 text-3xl font-semibold">
+              <p className="mt-2 text-2xl font-semibold sm:mt-3 sm:text-3xl">
                 {module.value}
               </p>
             </div>
@@ -209,14 +209,14 @@ export default function Home() {
         </div>
 
         {/* Visualización geográfica */}
-        <div className="relative h-[550px] overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+        <div className="relative h-[min(74svh,740px)] min-h-[480px] overflow-hidden rounded-xl border border-slate-800 bg-slate-900 sm:h-[550px]">
           <UrbanMap reporterName={visitorName ?? ""} />
         </div>
       </section>
       {visitorName === null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/90 p-4 backdrop-blur-sm">
           <form onSubmit={event => { event.preventDefault(); saveVisitorName(); }}
-            className="w-full max-w-sm rounded-2xl border border-cyan-800 bg-slate-900 p-6 text-white shadow-2xl">
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-cyan-800 bg-slate-900 p-5 text-white shadow-2xl sm:p-6">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">NEXUS · Chihuahua</p>
             <h2 className="mt-3 text-xl font-semibold">¿Cómo te llamas?</h2>
             <p className="mt-2 text-sm text-slate-400">Usaremos este nombre para identificar los incidentes que reportes. No necesitas crear una cuenta.</p>
@@ -224,7 +224,7 @@ export default function Home() {
             <input id="nexus-visitor-name" autoFocus minLength={2} maxLength={40} required
               value={draftName} onChange={event => setDraftName(event.target.value)}
               placeholder="Ej. Brandon" autoComplete="nickname"
-              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-400" />
+              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-base outline-none focus:border-cyan-400" />
             <button type="submit" disabled={draftName.trim().length < 2}
               className="mt-4 w-full rounded-lg bg-cyan-700 px-4 py-3 text-sm font-semibold hover:bg-cyan-600 disabled:opacity-50">
               Entrar a NEXUS
