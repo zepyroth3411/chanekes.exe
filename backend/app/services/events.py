@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -11,7 +12,7 @@ from uuid import UUID, uuid4
 from app.schemas.events import EventCreate, EventStatus, UrbanEvent
 
 logger = logging.getLogger("nexus.events")
-DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+DATA_DIR = Path(os.getenv("NEXUS_DATA_DIR", str(Path(__file__).resolve().parents[2] / "data")))
 EVENTS_FILE = DATA_DIR / "events.json"
 _EVENTS_LOCK = Lock()
 

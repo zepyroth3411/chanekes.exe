@@ -14,6 +14,7 @@ from shapely.strtree import STRtree
 import json
 import logging
 import math
+import os
 from threading import Lock
 
 from pathlib import Path
@@ -30,7 +31,8 @@ _STATUS_LOCK = Lock()
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
-STATUS_FILE = DATA_DIR / "road_status.json"
+RUNTIME_DATA_DIR = Path(os.getenv("NEXUS_DATA_DIR", str(DATA_DIR)))
+STATUS_FILE = RUNTIME_DATA_DIR / "road_status.json"
 
 NETWORKS_DIR = DATA_DIR / "networks"
 MASTER_ID = "chihuahua_master"
