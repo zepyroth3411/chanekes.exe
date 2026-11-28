@@ -29,3 +29,13 @@ def test_baseline():
         assert row["rules"] == row["decisions"]
         assert row["report"] is None
         assert row["model_decisions"] == 0
+
+
+def test_stress_suite():
+    rows = list(evaluate(sample(), 12, 42, False, "stress"))
+    assert len(rows) == 5
+    assert rows[1]["analysis"]["results"][0]["lost_connection"] is True
+    reopened = rows[3]["analysis"]["results"][0]
+    assert reopened["before"] is None and reopened["after"] is not None
+    assert rows[4]["analysis"]["results"][0]["impact"] == "unknown"
+    assert all(not r["analysis"]["persisted"] for r in rows)
