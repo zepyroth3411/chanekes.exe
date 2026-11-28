@@ -3,6 +3,7 @@ from collections import defaultdict
 from functools import lru_cache
 from heapq import heappop, heappush
 from threading import Lock
+from time import monotonic
 from math import isfinite
 from typing import Literal, Mapping, Any
 from app.services.roads import load_master_network, read_road_statuses
@@ -11,6 +12,15 @@ from app.services.topology import RoadContext
 
 RoadStatus = Literal['normal', 'congested', 'blocked']
 VALID_STATES = frozenset(('normal', 'congested', 'blocked'))
+
+
+class EvaluationBudgetExceeded(RuntimeError):
+    pass
+
+
+def check_budget(deadline):
+    if deadline is not None and monotonic() >= deadline:
+        raise EvaluationBudgetExceeded('Scenario exceeded its computation budget')
 
 
 class UnknownSegment(ValueError):
@@ -33,17 +43,19 @@ class RoadEngine:
 
         self.context = RoadContext(graph, features)
 
-    def route(self, origin, target, states, factor):
+    def route(self, origin, target, states, factor, *, deadline=None):
         costs = {origin: 0.0}
         previous = {}
         queue = [(0.0, origin)]
         while queue:
+            check_budget(deadline)
             cost, u = heappop(queue)
             if cost != costs[u]:
                 continue
             if u == target:
                 edges = []
                 while u != origin:
+                    check_budget(deadline)
                     edge = previous[u]
                     edges.append(edge)
                     u = edge[0]
@@ -65,7 +77,7 @@ class RoadEngine:
         return None
 
     def evaluate(self, changes: Mapping[str, RoadStatus],
-                 baseline: Mapping[str, RoadStatus], factor: float = 2.0) -> dict[str, Any]:
+                 baseline: Mapping[str, RoadStatus], factor: float = 2.0, *, deadline=None) -> dict[str, Any]:
         """Pure scenario evaluation against explicit states; omitted roads are normal."""
         if not 1 <= len(changes) <= 10:
             raise ValueError('Expected 1 to 10 distinct segment changes')
@@ -79,11 +91,12 @@ class RoadEngine:
                     raise ValueError('Invalid road state')
         explicit = dict(sorted(baseline.items()))
         result = self.simulate(dict(sorted(changes.items())), factor,
-                               {sid: {'status': state} for sid, state in explicit.items()})
+                               {sid: {'status': state} for sid, state in explicit.items()}, deadline=deadline)
         return {**result, 'baseline': 'explicit_states',
                 'baseline_states': explicit, 'metric_type': 'weighted_distance_cost'}
 
-    def simulate(self, changes, factor, stored):
+    def simulate(self, changes, factor, stored, *, deadline=None):
+        check_budget(deadline)
         for sid in changes:
             if sid not in self.segments:
                 raise UnknownSegment(sid)
@@ -93,8 +106,8 @@ class RoadEngine:
         for sid, state in changes.items():
             pairs = sorted({(e[0], e[1]) for e in self.segments[sid]})
             for u, v in pairs:
-                before = self.route(u, v, original, factor)
-                after = self.route(u, v, updated, factor)
+                before = self.route(u, v, original, factor, deadline=deadline)
+                after = self.route(u, v, updated, factor, deadline=deadline)
                 lost = before is not None and after is None
                 delta = None
                 if before and after and before['weighted_cost'] > 0:

@@ -42,3 +42,9 @@ def test_order_is_stable():
 def test_invalid_inputs(changes, baseline, factor, error):
     with pytest.raises(error):
         engine().evaluate(changes, baseline, factor)
+
+
+def test_budget_expires_without_result():
+    from app.services.superintelligence import EvaluationBudgetExceeded
+    with pytest.raises(EvaluationBudgetExceeded):
+        engine().evaluate({"x": "blocked"}, {}, deadline=0)

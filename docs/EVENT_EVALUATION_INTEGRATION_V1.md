@@ -49,3 +49,7 @@ Operación **read-only en sus efectos**, aunque utiliza POST para recibir un esc
 - Validar despliegue experimental y comparación de resultados con el equipo Intelligence.
 - Unificar versiones con el contrato compartido de PR #13.
 - Modelos de decisión, generación de explicaciones y notificaciones se integran en PR(s) separadas, solo tras validar inferencia y controles de recursos.
+
+## Guardas de integración
+
+Los endpoints nuevos quedan deshabilitados sin NEXUS_OPERATOR_TOKEN y bloqueados por el proxy público. El análisis es hipotético, incluso cuando historical=true: esto permite analizar el registro actual de un incidente obsoleto o resuelto, no reconstruye un snapshot histórico. Las fechas inconsistentes se rechazan. Ausencia de candidatos o contexto que requiere revisión: 409. Saturación: 429. El motor admite una evaluación por proceso, un presupuesto cooperativo de 5 s para búsqueda de rutas y un límite de respuesta de 1 MiB (si se excede, 503 sin resultado parcial). El presupuesto no incluye lectura de archivos, inicialización del grafo o serialización. El baseline global admite hasta 100 estados y restore_access expresa una hipótesis sobre el estado agregado, no acredita que otras restricciones hayan desaparecido. Los proveedores externos permanecen deshabilitados y no se realizan escrituras. La huella de red se calcula una vez por proceso; reiniciar el servicio si cambia el dataset. El despliegue debe mantener el Core privado y no configurar el token hasta validar carga y autorización.

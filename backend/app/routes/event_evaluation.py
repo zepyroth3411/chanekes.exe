@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.services.event_evaluation import EventEvaluationRequest, EventOutsideScope, InsufficientData, EventReviewRequired, evaluate_event
 from app.schemas.event_evaluation import EventEvaluationResponse
-from app.services.superintelligence import UnknownSegment
+from app.services.superintelligence import UnknownSegment, EvaluationBudgetExceeded
 
 router = APIRouter(prefix="/events", tags=["Event Scenario Evaluation"], dependencies=[Depends(require_operator)])
 logger = logging.getLogger("nexus.event_evaluation")
@@ -31,6 +31,8 @@ async def evaluate_incident(event_id: UUID, request: EventEvaluationRequest):
     """Private-only HTTP write-method, semantically read-only; proxy must block public access."""
     try:
         output = await run_in_threadpool(_bounded_evaluate, event_id, request)
+    except EvaluationBudgetExceeded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (InsufficientData, EventReviewRequired) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (EventOutsideScope, UnknownSegment) as exc:

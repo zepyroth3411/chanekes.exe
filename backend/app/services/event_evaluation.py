@@ -4,6 +4,9 @@ from __future__ import annotations
 from typing import Literal, Annotated
 from functools import lru_cache
 import hashlib
+import json
+from time import monotonic
+from app.services.superintelligence import EvaluationBudgetExceeded
 from app.services.roads import MASTER_GRAPH, MASTER_GEOJSON
 from uuid import UUID
 from datetime import datetime, timezone
@@ -93,14 +96,14 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     context['observations_omitted'] = max(0, len(observations)-200)
     context['historical'] = request.historical
     life = context['lifecycle']
-    if not request.historical and (not life['timeline_valid'] or life['freshness'] == 'stale'):
+    if not life['timeline_valid'] or (not request.historical and life['freshness'] == 'stale'):
         raise EventReviewRequired('Event timeline requires review; historical evaluation is available')
     if not request.historical and event.status == 'resolved' and any(c.effect in ('closed', 'reduced_capacity') for c in request.changes):
         raise EventReviewRequired('Resolved event requires historical mode for new restrictions')
     engine = get_engine()
-    analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor)
+    analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor, deadline=monotonic()+5.0)
     advice = suggest(analysis)
-    return {
+    output = {
         "contract_version": "1.0",
         "event_id": str(event_id),
         "scenario_id": request.scenario_id,
@@ -129,3 +132,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
             "Se comparan rutas dirigidas únicamente para extremos de los segmentos seleccionados.",
         ],
     }
+
+    if len(json.dumps(output, ensure_ascii=False, separators=(',', ':')).encode('utf-8')) > 1048576:
+        raise EvaluationBudgetExceeded('Evaluation response exceeds 1 MiB')
+    return output

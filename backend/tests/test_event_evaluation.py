@@ -116,6 +116,29 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/events/{uuid4()}/evaluate",
             json=self.payload()).status_code, 404)
 
+    def test_insufficient_data(self):
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=([], set(), set(), [])):
+            self.assertEqual(self.client.post(f"/events/{self.id}/evaluate", json=self.payload()).status_code, 409)
+
+    def test_resolved_and_historical(self):
+        self.client.patch(f"/events/{self.id}/resolve")
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            self.assertEqual(self.client.post(f"/events/{self.id}/evaluate", json=self.payload()).status_code, 409)
+            result = self.client.post(f"/events/{self.id}/evaluate", json={**self.payload(), "historical": True})
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertTrue(result.json()["event_context"]["historical"])
+
+    def test_saturation(self):
+        from app.routes.event_evaluation import _SLOT
+        self.assertTrue(_SLOT.acquire(blocking=False))
+        try:
+            self.assertEqual(self.client.post(f"/events/{self.id}/evaluate", json=self.payload()).status_code, 429)
+        finally:
+            _SLOT.release()
+
     def test_bad_request_validation(self):
         self.assertEqual(self.client.post(f"/events/{self.id}/evaluate",
             json={**self.payload(), "changes": []}).status_code, 422)
