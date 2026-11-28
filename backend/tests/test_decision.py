@@ -35,3 +35,16 @@ def test_score(monkeypatch):
     monkeypatch.setenv("NEXUS_DECISION_URL", "http://localhost:11435/api/decide")
     result, baseline = scenario()
     assert enrich(result, baseline, lambda *_: ("review_detour", 0.2))["mode"] == "rules"
+
+
+def test_busy_provider_preserves_rules(monkeypatch):
+    from app.services.decision import SLOT
+    monkeypatch.setenv("NEXUS_DECISION_URL", "http://localhost:11435/api/decide")
+    result, baseline = scenario()
+    assert SLOT.acquire(blocking=False)
+    try:
+        def unexpected(*args):
+            raise AssertionError("Busy provider must not be called")
+        assert enrich(result, baseline, unexpected)["mode"] == "rules"
+    finally:
+        SLOT.release()
