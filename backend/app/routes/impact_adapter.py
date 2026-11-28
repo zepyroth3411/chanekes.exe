@@ -3,13 +3,14 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
+from app.services.operator_access import require_operator
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.impact_adapter import EventImpactPreparation
 from app.services.impact_adapter import prepare_event_impact
 
-router = APIRouter(prefix="/events", tags=["Event Impact Adapter"])
+router = APIRouter(prefix="/events", tags=["Event Impact Adapter"], dependencies=[Depends(require_operator)])
 logger = logging.getLogger("nexus.impact_adapter")
 
 

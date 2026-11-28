@@ -4,13 +4,14 @@ import logging
 from threading import BoundedSemaphore
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from app.services.operator_access import require_operator
 from starlette.concurrency import run_in_threadpool
 
 from app.services.event_evaluation import EventEvaluationRequest, EventOutsideScope, evaluate_event
 from app.services.superintelligence import UnknownSegment
 
-router = APIRouter(prefix="/events", tags=["Event Scenario Evaluation"])
+router = APIRouter(prefix="/events", tags=["Event Scenario Evaluation"], dependencies=[Depends(require_operator)])
 logger = logging.getLogger("nexus.event_evaluation")
 _SLOT = BoundedSemaphore(1)
 
