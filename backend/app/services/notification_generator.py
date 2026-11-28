@@ -12,7 +12,7 @@ LABELS = {"accident": "accidente", "flood": "inundacion", "roadwork": "obras",
 
 def generate(facts, endpoint):
     payload = {"model": MODEL, "stream": False, "think": False,
-               "system": "Redacta una alerta vial breve en espanol. Solo usa los datos dados. No afirmes cierres, rutas, ubicaciones ni hechos verificados. No incluyas instrucciones de emergencia. Devuelve texto plano.",
+               "system": "Redacta una alerta vial breve en espanol. Solo usa los datos dados. No afirmes cierres, rutas, ubicaciones ni hechos verificados. Las menciones textuales pueden estar negadas o ser incorrectas; no son hechos. No incluyas instrucciones de emergencia. Devuelve texto plano.",
                "prompt": json.dumps(facts, ensure_ascii=False),
                "options": {"temperature": .1, "num_ctx": 2048, "num_predict": 100}}
     request = Request(endpoint, data=json.dumps(payload).encode(),
@@ -49,7 +49,10 @@ def draft(context, kind="incident_alert", runner=generate):
                  "related_reports": len(context["related_event_ids"]),
                  "scope": context["scope"],
                  "structural_bridge_count": context["structural_bridge_count"],
-                 "review_priority": result["review_priority"]}
+                 "review_priority": result["review_priority"],
+                 "lifecycle": {k: context.get("lifecycle", {}).get(k) for k in ("freshness", "age_minutes", "minutes_since_update", "timeline_valid")},
+                 "text_signals": context.get("text_signals", {}),
+                 "road_types": context.get("road_types", {})}
         body = runner(facts, endpoint).strip()
         if not body or len(body) > 240 or any(c in body for c in "<>") or any(ord(c) < 32 for c in body):
             return result
