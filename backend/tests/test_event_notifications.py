@@ -13,6 +13,7 @@ def event(age=2, **extra):
         "id": str(uuid4()), "title": "Reporte de prueba",
         "category": "accident", "severity": "medium", "source": "simulation",
         "status": "active", "created_at": NOW-timedelta(minutes=age),
+        "updated_at": NOW-timedelta(minutes=age),
         "location": {"latitude": 28.6, "longitude": -106.0, "segment_ids": ["x"]},
         **extra,
     })
