@@ -31,6 +31,8 @@ jobs:
         run: python -m pytest -q tests/
       - name: Specialized decision regression
         run: python -m tools.evaluate_specialization
+      - name: Master network smoke
+        run: python -m tools.evaluate_network --workers 2 --count 6
       - name: Dockerfile checks
         run: |
           test -f Dockerfile

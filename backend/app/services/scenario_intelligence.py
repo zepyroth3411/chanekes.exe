@@ -21,7 +21,9 @@ def coordinate(analysis, event_context, *, use_models=False, chooser=None, runne
     endpoint = os.getenv("NEXUS_DECISION_URL")
     if use_models:
         state = {"status":"not_configured", "inference_verified":False}
-        if endpoint:
+        if endpoint and not decision.experimental_enabled():
+            state = {"status":"skipped","reason":"experimental_disabled","inference_verified":False}
+        elif endpoint:
             candidates = [i for i,(item,rec) in enumerate(zip(analysis["results"], recs, strict=True))
                           if eligible(item,rec,context)]
             if not candidates:

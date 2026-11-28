@@ -23,6 +23,7 @@ def sample():
     return engine().evaluate({"x":"blocked"},{})
 
 def enable(monkeypatch):
+    monkeypatch.setenv("NEXUS_ENABLE_EXPERIMENTAL_DECISION", "true")
     monkeypatch.setenv("NEXUS_DECISION_URL","http://localhost:11435/api/decide")
     monkeypatch.setenv("NEXUS_GENERATOR_URL","http://localhost:11434/api/generate")
 
@@ -126,3 +127,14 @@ def test_mapped_single_lane_affects_review_not_cost(monkeypatch):
     result=coordinate(analysis,context())
     assert "mapped_single_lane_review" in result["recommendations"][0]["policy_reasons"]
     assert analysis==original
+
+
+def test_experimental_default_off_even_with_endpoint(monkeypatch):
+    enable(monkeypatch)
+    monkeypatch.delenv("NEXUS_ENABLE_EXPERIMENTAL_DECISION", raising=False)
+    def unexpected(*a,**k): pytest.fail("Experimental provider invoked")
+    result=coordinate(sample(),context(),use_models=True,chooser=unexpected,
+        runner=lambda facts,*a:{"focus":next(iter(facts["focus_options"]))})
+    assert result["model_execution"]["decision"]["reason"]=="experimental_disabled"
+    assert result["decision_source"]=="rules"
+    assert result["report"]["source"]=="qwen"

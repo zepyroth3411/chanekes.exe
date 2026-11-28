@@ -18,8 +18,12 @@ NOTES = {
 }
 
 
+def experimental_enabled():
+    return os.getenv("NEXUS_ENABLE_EXPERIMENTAL_DECISION", "").strip().lower() == "true"
+
+
 def configured():
-    return bool(os.getenv("NEXUS_DECISION_URL"))
+    return experimental_enabled() and bool(os.getenv("NEXUS_DECISION_URL"))
 
 
 def choose(item, endpoint, *, event_context=None):
@@ -59,7 +63,7 @@ def choose(item, endpoint, *, event_context=None):
 
 def enrich(result, baseline, chooser=choose):
     endpoint = os.getenv("NEXUS_DECISION_URL")
-    if not endpoint:
+    if not configured():
         return baseline
     output = []
     used = 0
