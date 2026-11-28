@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection, LineString, MultiLineString } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { createEventPins } from "./EventPins";
+import { createEventPins, type EventSyncState } from "./EventPins";
 import EventForm from "./EventForm";
 import { createImpactRadiusOverlay } from "./ImpactRadiusOverlay";
 
@@ -177,6 +177,7 @@ export default function UrbanMap() {
   const [eventLocation, setEventLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [eventSegmentIds, setEventSegmentIds] = useState<string[]>([]);
   const [metrics, setMetrics] = useState({ active: 0, affected: 0, fusions: 0 });
+  const [syncState, setSyncState] = useState<EventSyncState>({ status: "connecting", lastSuccessAt: null });
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -435,7 +436,7 @@ export default function UrbanMap() {
         },
       });
       overlay = createImpactRadiusOverlay(map, circleMetrics, ROADS_LAYER);
-      pins = createEventPins(map, circleMetrics, syncEventImpacts);
+      pins = createEventPins(map, circleMetrics, syncEventImpacts, setSyncState);
       eventPinsRef.current = pins;
 
       map.on("click", event => {
@@ -542,7 +543,28 @@ export default function UrbanMap() {
           <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-amber-400">{metrics.affected}</p><p className="text-[10px] text-slate-400">Tramos</p></div>
           <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-purple-400">{metrics.fusions}</p><p className="text-[10px] text-slate-400">Fusiones</p></div>
         </div>
-        <p className="mt-3 border-t border-slate-800 pt-2 text-[11px] text-slate-400">{zoneFixed ? "Zona fijada" : "Exploración activa"} · Datos locales</p>
+        <div
+          role="status"
+          aria-live="polite"
+          title={syncState.lastSuccessAt ? `Última sincronización: ${new Date(syncState.lastSuccessAt).toLocaleTimeString("es-MX")}` : "Esperando la primera sincronización"}
+          className="mt-3 flex items-center gap-2 border-t border-slate-800 pt-2 text-[11px] text-slate-400"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              syncState.status === "connected" ? "bg-emerald-400"
+                : syncState.status === "offline" ? "bg-amber-400" : "bg-slate-400"
+            }`}
+          />
+          <span>
+            {syncState.status === "connected"
+              ? "Incidentes sincronizados · cada 15 s"
+              : syncState.status === "offline"
+                ? "Sin conexión · reintentando cada 15 s"
+                : "Sincronizando incidentes..."}
+          </span>
+          <span className="ml-auto">{zoneFixed ? "Zona fijada" : "Exploración"}</span>
+        </div>
       </div>
       {eventLocation && (
         <div className="absolute bottom-4 right-4 z-30 max-h-[calc(100%-5rem)] w-[min(420px,calc(100%-2rem))] overflow-y-auto rounded-xl shadow-2xl">
