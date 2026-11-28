@@ -145,6 +145,37 @@ export async function getRoadsInViewport(
   return data;
 }
 
+export interface VehicleDirectedEdge {
+  segment_id: string;
+  u: string;
+  v: string;
+  length_m: number;
+  coordinates: [number, number][];
+  geometry_approximate: boolean;
+}
+export interface VehicleDirectedNetwork {
+  network_id: string;
+  scope: string;
+  edges: VehicleDirectedEdge[];
+  edge_count: number;
+}
+
+export async function getVehicleNetwork(
+  bounds: RoadViewportBounds,
+  signal?: AbortSignal,
+): Promise<VehicleDirectedNetwork> {
+  const params = new URLSearchParams(Object.entries(bounds).map(([key, value]) => [key, String(value)]));
+  const response = await fetch(`/api/roads/vehicle-network?${params}`, {
+    cache: "no-store", signal,
+  });
+  if (!response.ok) throw new Error(`Red dirigida no disponible (HTTP ${response.status})`);
+  const data = await response.json() as VehicleDirectedNetwork;
+  if (!Array.isArray(data.edges) || data.scope !== "directed_viewport_only") {
+    throw new Error("Contrato de red dirigida inválido");
+  }
+  return data;
+}
+
 export type EventCategory = "accident" | "flood" | "roadwork" | "protest" | "fire" | "weather" | "other";
 export type EventSeverity = "low" | "medium" | "high" | "critical";
 export type EventSource = "manual" | "simulation" | "external";
