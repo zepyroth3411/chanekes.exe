@@ -12,8 +12,8 @@ class SegmentCandidate(BaseModel):
 
 
 class ScenarioTemplate(BaseModel):
-    effect: Literal["unchanged", "reduced_capacity", "closed"]
-    model_status: Literal["normal", "congested", "blocked"]
+    effect: Literal["unchanged", "reduced_capacity", "closed", "restore_access"]
+    model_status: Literal["retain_baseline", "normal", "congested", "blocked"]
     title: str
     assumption: str
 

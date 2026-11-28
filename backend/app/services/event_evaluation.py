@@ -10,9 +10,9 @@ from app.services.events import get_event
 from app.services.impact_adapter import collect_event_candidates
 from app.services.superintelligence import get_engine, suggest
 
-Effect = Literal["unchanged", "reduced_capacity", "closed"]
+Effect = Literal["unchanged", "reduced_capacity", "closed", "restore_access"]
 RoadStatus = Literal["normal", "congested", "blocked"]
-EFFECT_TO_STATUS = {"reduced_capacity": "congested", "closed": "blocked"}
+EFFECT_TO_STATUS = {"reduced_capacity": "congested", "closed": "blocked", "restore_access": "normal"}
 
 
 class HypotheticalChange(BaseModel):
@@ -49,8 +49,9 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     selected_ids = {c.segment_id for c in request.changes}
     if not selected_ids.issubset(allowed):
         raise EventOutsideScope("Un segmento seleccionado no pertenece al impacto del evento")
-    if not set(request.baseline).issubset(allowed):
-        raise EventOutsideScope("El baseline contiene segmentos ajenos al evento")
+    for change in request.changes:
+        if change.effect == "reduced_capacity" and request.baseline.get(change.segment_id) == "blocked":
+            raise EventOutsideScope("Use explicit restoration before reducing capacity on a blocked segment")
 
     # "unchanged" means retain baseline, not forcibly mark the road normal.
     selected_states = {
@@ -77,8 +78,12 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         ],
         "selection": [c.model_dump() for c in request.changes],
         "analysis": analysis,
-        "recommendations": advice["recommendations"],
+        "recommendations": [{**x, "decision_source": "rules", "requires_review": True} for x in advice["recommendations"]],
         "decision_source": "rules",
+        "status": "completed",
+        "requires_review": True,
+        "model_execution": {"decision": {"status": "not_requested"}, "generator": {"status": "not_requested"}},
+        "metrics": {"evaluated_directions": len(analysis["results"]), "lost_connections": sum(x["lost_connection"] for x in analysis["results"]), "recovered_connections": sum(x["recovered_connection"] for x in analysis["results"])},
         "model_inference_verified": False,
         "limitations": [
             "No se mide flujo vehicular, velocidad, demora en minutos ni rutas en tiempo real.",

@@ -4,7 +4,8 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
+from datetime import datetime, timezone
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.observations import EventObservation, ObservationCreate
@@ -15,7 +16,7 @@ logger = logging.getLogger("nexus.observations")
 
 
 @router.get("/{event_id}/observations", response_model=list[EventObservation])
-async def list_event_observations(event_id: UUID):
+async def list_event_observations(event_id: UUID, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0)):
     try:
         result = await run_in_threadpool(list_for_event, event_id)
     except (OSError, ValueError):
@@ -23,12 +24,14 @@ async def list_event_observations(event_id: UUID):
         raise HTTPException(500, detail="No se pudieron consultar las observaciones")
     if result is None:
         raise HTTPException(404, detail="El incidente no existe")
-    return result
+    return result[offset:offset + limit]
 
 
 @router.post("/{event_id}/observations", response_model=EventObservation, status_code=201)
 async def register_simulated_observation(event_id: UUID, data: ObservationCreate):
     """Internal Core endpoint; the public Next proxy must keep this write blocked."""
+    if data.observed_at > datetime.now(timezone.utc):
+        raise HTTPException(422, detail="observed_at must not be in the future")
     try:
         result = await run_in_threadpool(create_for_event, event_id, data)
     except (OSError, ValueError):

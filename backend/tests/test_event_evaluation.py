@@ -83,6 +83,24 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["analysis"]["results"][0]["new_status"], "blocked")
 
+    def test_global_baseline_blocks_external_detour(self):
+        payload = {**self.payload(), "baseline": {"y": "blocked"}}
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            result = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIsNone(result.json()["analysis"]["results"][0]["after"])
+
+    def test_explicit_restoration(self):
+        payload = {**self.payload("restore_access"), "baseline": {"x": "blocked", "y": "blocked"}}
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            result = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertTrue(result.json()["analysis"]["results"][0]["recovered_connection"])
+
     def test_scope_validation_and_missing(self):
         with patch("app.services.event_evaluation.collect_event_candidates",
                    return_value=(["x"], set(), set(), [])):
