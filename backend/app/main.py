@@ -1,4 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
+from app.services.operator_access import require_operator
+from app.services.model_status import model_status, probe_models
 from fastapi.middleware.cors import CORSMiddleware
 from app.services.operator_body_limit import OperatorBodyLimit
 
@@ -36,3 +38,13 @@ app.include_router(event_evaluation_router)
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "nexus-core"}
+
+
+@app.get("/superintelligence/models", dependencies=[Depends(require_operator)])
+def models():
+    return model_status()
+
+
+@app.post("/superintelligence/models/probe", dependencies=[Depends(require_operator)])
+def probe():
+    return probe_models()
