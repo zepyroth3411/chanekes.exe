@@ -63,3 +63,21 @@ def model_tags(tags):
     return {k: {"values": [v[:48] for v in item["values"][:4]],
                 "covered": item["covered"], "total": item["total"]}
             for k, item in tags.items() if k in WAY_TAGS}
+
+
+def load_metadata(path, graph_path, geojson_path):
+    """Reject stale sidecars; never silently accept a different network."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    def digest(file):
+        with Path(file).open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if (data.get("version") != "1" or
+            data.get("graph_sha256") != digest(graph_path) or
+            data.get("geojson_sha256") != digest(geojson_path)):
+        raise ValueError("Metadata does not match the master network")
+    return data
