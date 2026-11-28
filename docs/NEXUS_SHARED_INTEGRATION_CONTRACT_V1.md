@@ -116,7 +116,7 @@ Inicialmente **aditivo** respecto de `UrbanEvent`, para no romper `GET /events`,
 
 Proponemos un endpoint **interno del Core**, usando el evento ya registrado y su impacto:
 
-`POST /intelligence/events/{event_id}/evaluate`
+`POST /events/{event_id}/evaluate`
 
 Solicitud sugerida:
 
@@ -135,7 +135,7 @@ Solicitud sugerida:
 ```
 
 - `scenario.changes`: **hipótesis expresas**, generadas por operador o por una regla documentada; nunca inferir que TODOS los segmentos intersectados están bloqueados.
-- `effect`: `closed | reduced_capacity | unchanged` (propuesta). Adaptador inicial: `closed -> blocked`, `reduced_capacity -> congested` **solo como aproximación ponderada**, `unchanged -> normal`; registrar claramente la conversión. Esto **no** significa que la vía esté realmente congestionada.
+- `effect`: `closed | reduced_capacity | unchanged | restore_access` (propuesta). Adaptador inicial: `closed -> blocked`, `reduced_capacity -> congested` **solo como aproximación ponderada**, `unchanged -> retain_baseline`; registrar claramente la conversión. Esto **no** significa que la vía esté realmente congestionada.
 - El `RoadEngine` experimental admite hasta 10 segmentos distintos. Definir límites, política de selección, errores y paginación/agregación antes de admitir radios que produzcan muchos segmentos. **No elegir arbitrariamente los primeros 10**.
 - El evento y la evaluación se relacionan por `event_id`; no alterar `UrbanEvent.status` ni estados viales al analizar.
 - Para casos sin localización/segmentos, devolver respuesta estructurada `insufficient_data`; no fabricar rutas.
@@ -240,3 +240,7 @@ Respuesta sugerida (campos clave):
 `generator.py`, `model_status.py`, `backend/SUPERINTELLIGENCE.md`.
 
 **Proceso de revisión:** comentar esta PR o proponer cambios mediante commits separados. La aprobación del documento no implica aprobación automática del código experimental.
+
+## 10. Reconciliación de las PR encadenadas
+
+Revisión de desarrollo: #14, #15 y #16. La ruta canónica es POST /events/{event_id}/evaluate, con cuerpo plano: contract_version opcional (1.0), scenario_id, changes, baseline, congestion_factor. El baseline es explícito, global, máximo 100 estados; los cambios se limitan a candidatos del evento, máximo 10. unchanged conserva baseline; restore_access establece normal solo como hipótesis expresa; reduced_capacity sobre blocked se rechaza. Restaurar acceso no acredita reapertura ni permite modificar el estado persistido. El contexto temporal y las observaciones se resumen por separado; ninguna observación no verificada altera automáticamente el escenario. Las referencias privadas no se envían al modelo. Los nuevos endpoints permanecen internos; se bloquean desde el proxy público. La evaluación conserva reglas por defecto. El límite experimental es una evaluación concurrente por proceso. Pendientes: autorización propia del Core, respuesta tipada, revisión de dataset, convención de datos insuficientes, presupuesto de ejecución, pruebas de carga y proveedores reales. No se autoriza despliegue ni merge a producción con esta actualización.
