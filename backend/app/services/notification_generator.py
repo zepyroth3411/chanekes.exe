@@ -47,7 +47,9 @@ def draft(context, kind="incident_alert", runner=generate):
         facts = {"category": category, "reported_severity": context["reported_severity"],
                  "source": context["source"], "kind": kind, "affected_segment_count": count,
                  "related_reports": len(context["related_event_ids"]),
-                 "scope": context["scope"]}
+                 "scope": context["scope"],
+                 "structural_bridge_count": context["structural_bridge_count"],
+                 "review_priority": result["review_priority"]}
         body = runner(facts, endpoint).strip()
         if not body or len(body) > 240 or any(c in body for c in "<>") or any(ord(c) < 32 for c in body):
             return result
