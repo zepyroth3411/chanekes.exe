@@ -40,7 +40,10 @@ def choose(item, endpoint):
         raise ValueError("Unexpected model response")
     answer = data["answers"]["action"]
     action = answer["choice"]
-    score = float(answer["confidence"])
+    raw_score = answer["confidence"]
+    if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+        raise ValueError("Invalid score")
+    score = float(raw_score)
     if action not in NOTES or not isfinite(score) or not 0 <= score <= 1:
         raise ValueError("Invalid decision")
     return action, score
@@ -62,7 +65,7 @@ def enrich(result, baseline, chooser=choose):
             try:
                 action, score = chooser(item, endpoint)
                 if action in NOTES and isfinite(score) and 0.6 <= score <= 1:
-                    if original["action"] != "review_detour" and item["impact"] != "medium" or action != "monitor":
+                    if action != "monitor" or (original["action"] == "monitor" and item["impact"] == "low"):
                         rec.update(action=action, note=NOTES[action],
                                    decision_source="laya", model_score=score)
                         used += 1
