@@ -7,6 +7,7 @@ from app.routes.events import router as events_router
 from app.routes.presence import router as presence_router
 from app.routes.observations import router as observations_router
 from app.routes.impact_adapter import router as impact_adapter_router
+from app.routes.event_evaluation import router as event_evaluation_router
 
 app = FastAPI(
     title="NEXUS Core",
@@ -29,6 +30,7 @@ app.include_router(events_router)
 app.include_router(presence_router)
 app.include_router(observations_router)
 app.include_router(impact_adapter_router)
+app.include_router(event_evaluation_router)
 
 
 @app.get("/health")
