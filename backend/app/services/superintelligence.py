@@ -3,7 +3,8 @@ from collections import defaultdict
 from functools import lru_cache
 from heapq import heappop, heappush
 from math import isfinite
-from app.services.roads import get_road_graph, read_road_statuses
+from app.services.roads import load_master_network, read_road_statuses
+from app.services.topology import RoadContext
 
 
 class UnknownSegment(ValueError):
@@ -11,7 +12,7 @@ class UnknownSegment(ValueError):
 
 
 class RoadEngine:
-    def __init__(self, graph):
+    def __init__(self, graph, features=()):
         self.nodes = {n['id'] for n in graph['nodes']}
         self.links = defaultdict(list)
         self.segments = defaultdict(list)
@@ -23,6 +24,8 @@ class RoadEngine:
             edge = (u, v, sid, length)
             self.links[u].append(edge)
             self.segments[sid].append(edge)
+
+        self.context = RoadContext(graph, features)
 
     def route(self, origin, target, states, factor):
         costs = {origin: 0.0}
@@ -76,6 +79,9 @@ class RoadEngine:
                          'low' if delta is not None else 'unknown')
                 results.append({'segment_id': sid, 'origin_node': u, 'target_node': v,
                                 'new_status': state, 'before': before, 'after': after,
+                                'previous_status': original.get(sid, 'normal'),
+                                'recovered_connection': before is None and after is not None,
+                                'road_context': self.context.describe(sid, u, v),
                                 'cost_change_pct': delta, 'lost_connection': lost, 'impact': level})
         return {'is_simulated': True, 'method': 'directed_dijkstra', 'congestion_factor': factor,
                 'results': results, 'scope': 'affected_segment_endpoints',
@@ -84,7 +90,8 @@ class RoadEngine:
 
 @lru_cache(maxsize=1)
 def get_engine():
-    return RoadEngine(get_road_graph())
+    collection, graph = load_master_network()
+    return RoadEngine(graph, collection['features'])
 
 
 def run_scenario(changes, factor):
@@ -97,7 +104,9 @@ def suggest(result):
         if item['after'] is None:
             action = 'review_access'
             note = 'Revisar acceso y conectividad del tramo; no se encontro ruta en el grafo.'
-        elif item['impact'] in ('high', 'medium'):
+        elif item['impact'] in ('high', 'medium') or (
+            item['new_status'] != 'normal' and item.get('road_context', {}).get('weak_bridge')
+        ):
             action = 'review_detour'
             note = 'Revisar el desvio calculado y comprobar condiciones del entorno.'
         else:
