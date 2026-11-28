@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.services.operator_body_limit import OperatorBodyLimit
 
 from app.routes.roads import router as roads_router
+from app.routes.vehicle_network import router as vehicle_network_router
 from app.routes.events import router as events_router
 from app.routes.presence import router as presence_router
 from app.routes.observations import router as observations_router
@@ -26,6 +27,7 @@ app.add_middleware(
 )
 
 app.include_router(roads_router)
+app.include_router(vehicle_network_router)
 app.include_router(events_router)
 app.include_router(presence_router)
 app.include_router(observations_router)
