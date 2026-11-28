@@ -137,6 +137,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         ],
         "selection": [c.model_dump() for c in request.changes],
         "analysis": analysis,
+        "rules": coordinated["rules"],
         "recommendations": coordinated["recommendations"],
         "decision_source": coordinated["decision_source"],
         "policy_version": coordinated["policy_version"],
