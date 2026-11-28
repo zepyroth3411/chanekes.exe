@@ -109,3 +109,20 @@ def test_osm_projection():
         "surface":{"values":["untrusted phrase"],"covered":1,"total":1}}}})
     assert facts["mapped_attributes"]["lanes"]["values"]==[1]
     assert "surface" not in facts["mapped_attributes"] and "name" not in facts
+
+
+def test_one_provider_unconfigured(monkeypatch):
+    monkeypatch.delenv("NEXUS_DECISION_URL",raising=False)
+    monkeypatch.setenv("NEXUS_GENERATOR_URL","http://localhost:11434/api/generate")
+    result=coordinate(sample(),context(),use_models=True,runner=lambda *a:"Escenario simulado.")
+    assert result["model_execution"]["decision"]["status"]=="not_configured"
+    assert result["model_execution"]["generator"]["status"]=="success"
+    assert result["decision_source"]=="rules"
+
+def test_mapped_single_lane_affects_review_not_cost(monkeypatch):
+    analysis=engine().evaluate({"x":"congested"},{},factor=1.0)
+    analysis["results"][0]["road_context"]["osm_attributes"]={"lanes":{"values":["1"],"covered":1,"total":1}}
+    original=deepcopy(analysis)
+    result=coordinate(analysis,context())
+    assert "mapped_single_lane_review" in result["recommendations"][0]["policy_reasons"]
+    assert analysis==original
