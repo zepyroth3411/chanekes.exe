@@ -29,7 +29,10 @@ class SimulatedObservationTests(unittest.TestCase):
         ]
         for item in self.patches:
             item.start()
-        self.client = TestClient(app)
+        auth = patch.dict("os.environ", {"NEXUS_OPERATOR_TOKEN": "test-only"})
+        auth.start()
+        self.addCleanup(auth.stop)
+        self.client = TestClient(app, headers={"Authorization": "Bearer test-only"})
         result = self.client.post("/events", json={
             "title": "Accidente simulado",
             "category": "accident", "severity": "high", "source": "simulation",

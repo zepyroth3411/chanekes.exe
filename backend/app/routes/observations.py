@@ -4,14 +4,15 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
+from app.services.operator_access import require_operator
 from datetime import datetime, timezone
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas.observations import EventObservation, ObservationCreate
 from app.services.observations import create_for_event, list_for_event
 
-router = APIRouter(prefix="/events", tags=["Simulated Observations"])
+router = APIRouter(prefix="/events", tags=["Simulated Observations"], dependencies=[Depends(require_operator)])
 logger = logging.getLogger("nexus.observations")
 
 
