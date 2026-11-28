@@ -2,34 +2,30 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routes.roads import router as roads_router
+from app.routes.events import router as events_router
+from app.routes.presence import router as presence_router
 from app.routes.superintelligence import router as super_router
-
 
 app = FastAPI(
     title="NEXUS Core",
     description="Urban Intelligence Engine",
-    version="0.1.0",
+    version="0.5.7",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["*"],
 )
 
-
 app.include_router(roads_router)
+app.include_router(events_router)
+app.include_router(presence_router)
 app.include_router(super_router)
 
 
 @app.get("/health")
 def health():
-    return {
-        "status": "ok",
-        "service": "nexus-core",
-    }
+    return {"status": "ok", "service": "nexus-core"}

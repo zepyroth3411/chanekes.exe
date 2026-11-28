@@ -24,3 +24,132 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Make map controls and popups usable within narrow phone viewports. */
+@media (max-width: 639px) {
+  .nexus-map .maplibregl-ctrl-top-right { display: none; }
+  .nexus-map .maplibregl-popup { max-width: min(280px, calc(100vw - 36px)) !important; }
+  .nexus-map .maplibregl-popup-content { max-height: 45svh; overflow-y: auto; }
+}
+
+
+/* NEXUS incident cards: dark, legible and intentionally separate from MapLibre defaults. */
+.nexus-map .nexus-incident-popup .maplibregl-popup-content {
+  width: min(340px, calc(100vw - 36px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  background: #0b1220;
+  color: #e2e8f0;
+  box-shadow: 0 16px 48px rgb(2 6 23 / 55%);
+}
+.nexus-map .nexus-incident-popup .maplibregl-popup-tip {
+  border-top-color: #0b1220;
+  border-bottom-color: #0b1220;
+}
+.nexus-map .nexus-incident-popup .maplibregl-popup-close-button {
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: #cbd5e1;
+  font-size: 20px;
+}
+.nexus-map .nexus-incident-popup .maplibregl-popup-close-button:hover {
+  background: #1e293b;
+  color: #fff;
+}
+.nexus-incident-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 19px;
+  min-width: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow-wrap: anywhere;
+}
+.nexus-incident-card__header, .nexus-incident-card__eyebrow, .nexus-incident-card__meta,
+.nexus-incident-card__reporter, .nexus-incident-card__footer {
+  display: flex;
+  align-items: center;
+}
+.nexus-incident-card__header, .nexus-incident-card__footer { justify-content: space-between; gap: 8px; }
+.nexus-incident-card__eyebrow {
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.nexus-incident-card__dot { display: block; width: 8px; height: 8px; flex: none; border-radius: 50%; }
+.nexus-incident-card__status {
+  padding: 5px 8px;
+  border: 1px solid #14532d;
+  border-radius: 5px;
+  background: #052e16;
+  color: #86efac;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+.nexus-incident-card__title {
+  margin: 0;
+  padding-right: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+}
+.nexus-incident-card__meta { flex-wrap: wrap; gap: 6px; }
+.nexus-incident-card__chip {
+  padding: 5px 8px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: #172235;
+  color: #cbd5e1;
+  font-size: 11px;
+}
+.nexus-incident-card__description {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #243247;
+  border-radius: 8px;
+  background: #111c2e;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.nexus-incident-card__footer {
+  padding-top: 12px;
+  border-top: 1px solid #263449;
+  align-items: flex-end;
+}
+.nexus-incident-card__reporter { min-width: 0; gap: 8px; }
+.nexus-incident-card__avatar {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid #155e75;
+  border-radius: 9px;
+  background: #164e63;
+  color: #a5f3fc;
+  font-weight: 700;
+}
+.nexus-incident-card__byline { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.nexus-incident-card__small { color: #94a3b8; font-size: 10px; }
+.nexus-incident-card__name { color: #f1f5f9; font-size: 12px; }
+.nexus-incident-card__time { color: #94a3b8; font-size: 10px; text-align: right; }
+.nexus-incident-card__note { color: #64748b; font-size: 10px; line-height: 1.45; }
+.nexus-map .nexus-incident-popup--preview .maplibregl-popup-content {
+  width: min(270px, calc(100vw - 36px));
+}
+.nexus-incident-card--preview { gap: 7px; padding: 14px; }
+.nexus-incident-card--preview .nexus-incident-card__title { padding-right: 0; font-size: 14px; }
+.nexus-incident-card__preview-byline { margin: 0; color: #67e8f9; font-size: 11px; }
+.nexus-incident-card__preview-description { margin: 0; color: #cbd5e1; font-size: 11px; line-height: 1.5; }
+.nexus-incident-card__hint { color: #64748b; font-size: 10px; }

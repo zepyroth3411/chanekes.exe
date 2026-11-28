@@ -10,3 +10,5 @@ data/networks/local_sector_*/
 data/networks/sector_*/
 # Archivos temporales
 *.tmp
+# Registro de incidentes local (datos de ejecución)
+data/events.json

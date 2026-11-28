@@ -149,6 +149,10 @@ La configuración de cada componente se encuentra en su documentación correspon
 | Backend | [Guía de configuración](./backend/README.md) |
 | Frontend | [Guía de configuración](./frontend/README.md) |
 
+## Despliegue en Railway
+
+La configuración de contenedores, persistencia y CI/CD se documenta en [docs/RAILWAY_DEPLOYMENT.md](./docs/RAILWAY_DEPLOYMENT.md).
+
 ## Servicios locales
 
 | Servicio | Dirección |

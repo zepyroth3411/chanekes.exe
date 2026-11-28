@@ -1,0 +1,14 @@
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+.env
+.env.*
+!.env.example
+data/source
+data/road_status.json
+data/events.json
+data/networks/local_sector_*
+data/networks/sector_*
+*.tmp
+.git

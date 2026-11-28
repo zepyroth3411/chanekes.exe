@@ -1,6 +1,3 @@
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
 export async function getRoads(signal?: AbortSignal) {
   const response = await fetch("/api/roads", {
     cache: "no-store",
@@ -146,4 +143,93 @@ export async function getRoadsInViewport(
   }
 
   return data;
+}
+
+export type EventCategory = "accident" | "flood" | "roadwork" | "protest" | "fire" | "weather" | "other";
+export type EventSeverity = "low" | "medium" | "high" | "critical";
+export type EventSource = "manual" | "simulation" | "external";
+export type EventStatus = "active" | "resolved";
+
+export interface EventLocation {
+  latitude: number;
+  longitude: number;
+  address?: string | null;
+  segment_ids: string[];
+}
+
+export interface UrbanEventCreate {
+  title: string;
+  reporter_name?: string | null;
+  description?: string | null;
+  category: EventCategory;
+  severity: EventSeverity;
+  source: EventSource;
+  location: EventLocation;
+  impact_radius_m?: number;
+}
+
+export interface UrbanEvent extends UrbanEventCreate {
+  id: string;
+  status: EventStatus;
+  impact_radius_m: number;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface EventImpactResponse {
+  event_id: string;
+  impact_radius_m: number;
+  manual_segment_ids: string[];
+  affected_segment_ids: string[];
+  affected_count: number;
+}
+
+async function eventJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: "no-store", ...init });
+  if (!response.ok) {
+    const body: { detail?: string } | null = await response.json().catch(() => null);
+    throw new Error(body?.detail ?? `NEXUS Core respondió HTTP ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+export function getUrbanEvents(signal?: AbortSignal): Promise<UrbanEvent[]> {
+  return eventJson<UrbanEvent[]>("/api/events", { signal });
+}
+
+export function createUrbanEvent(event: UrbanEventCreate): Promise<UrbanEvent> {
+  let visitorId: string;
+  try {
+    visitorId = window.localStorage.getItem("nexus:visitor-id") || crypto.randomUUID();
+    window.localStorage.setItem("nexus:visitor-id", visitorId);
+  } catch {
+    visitorId = crypto.randomUUID();
+  }
+  return eventJson<UrbanEvent>("/api/events/public", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...event, visitor_id: visitorId }),
+  });
+}
+
+export function resolveUrbanEvent(id: string): Promise<UrbanEvent> {
+  return eventJson<UrbanEvent>(`/api/events/${encodeURIComponent(id)}/resolve`, { method: "PATCH" });
+}
+
+export function calculateEventImpact(id: string, signal?: AbortSignal): Promise<EventImpactResponse> {
+  return eventJson<EventImpactResponse>(
+    `/api/events/${encodeURIComponent(id)}/impact`,
+    { method: "POST", signal },
+  );
+}
+
+export interface PresenceSummary { online: number; window_seconds: number }
+
+export async function heartbeatPresence(visitorId: string): Promise<PresenceSummary> {
+  return eventJson<PresenceSummary>("/api/presence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitor_id: visitorId }),
+  });
 }

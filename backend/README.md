@@ -115,3 +115,30 @@ https://www.openstreetmap.org/copyright
 Los Chanekes — Super Intelligence Hackathon Chihuahua 2026.
 
 Este servicio incorpora la base tecnológica existente de NEXUS.
+## Registro de eventos urbanos (recuperación v0.5.7)
+
+Los eventos se almacenan localmente en `backend/data/events.json`, creado automáticamente con el primer evento. El archivo está ignorado por Git; no es una fuente de datos geográficos y no debe reemplazar la red maestra.
+
+Cada evento contiene categoría, severidad, fuente, ubicación, `segment_ids` asociados manualmente y `impact_radius_m` (de 0 a 1000 metros). Los registros anteriores sin radio se interpretan con radio cero.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | /events | Registrar incidente |
+| GET | /events | Listar; admite `?status=active` o `resolved` |
+| GET | /events/{event_id} | Consultar por UUID |
+| PATCH | /events/{event_id}/resolve | Marcar resuelto sin borrar historial |
+| POST | /events/{event_id}/impact | Calcular segmentos impactados sin guardar cambios |
+
+El análisis de radio usa EPSG:32613 (metros), geometrías de `data/networks/chihuahua_master/roads.geojson` e índice Shapely STRtree. `affected_segment_ids` combina los segmentos vinculados manualmente con los que intersectan el radio. **Una intersección geométrica representa influencia simulada, no cierre confirmado de la vía.** El frontend de eventos se incorpora en una fase posterior.
+
+### Verificación
+
+Con el entorno activado y estando dentro de `backend`:
+
+```powershell
+python -m compileall -q app
+python -m unittest discover -s tests -v
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+Abrir `http://127.0.0.1:8000/docs` para probar `POST /events` y `POST /events/{event_id}/impact`. Las pruebas automatizadas usan un archivo temporal de eventos y no sobrescriben tus registros locales.
