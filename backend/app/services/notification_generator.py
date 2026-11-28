@@ -61,3 +61,18 @@ def draft(context, kind="incident_alert", runner=generate):
         return result
     finally:
         SLOT.release()
+
+
+def scenario_draft(analysis, decisions, context):
+    """Use the same evaluated facts and accepted recommendations; no second provider call."""
+    from app.services.decision_specialization import LEVELS
+    recs = decisions["recommendations"]
+    priority = max((r["review_priority"] for r in recs), key=LEVELS.get, default="low")
+    lost = sum(r["lost_connection"] for r in analysis["results"])
+    recovered = sum(r.get("recovered_connection", False) for r in analysis["results"])
+    category = LABELS.get(context["category"], "incidente")
+    body = (f"SIMULACION: {category}. {lost} conexiones perdidas y {recovered} recuperadas "
+            "en el escenario calculado. Revisar recomendaciones; no confirma condiciones reales.")
+    return {"title":"NEXUS - aviso vial","body":body,"source":"rules",
+            "review_priority":priority,"actions":sorted({r["action"] for r in recs}),
+            "requires_review":True,"delivery_allowed":False,"kind":"scenario_review"}

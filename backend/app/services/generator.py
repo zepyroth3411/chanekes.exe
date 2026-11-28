@@ -51,7 +51,8 @@ def generate(facts, endpoint):
     return parsed["summary"]
 
 
-def report(analysis, decisions, runner=generate):
+def report(analysis, decisions, runner=None, *, event_context=None, use_model=True):
+    runner = runner or generate
     results = analysis["results"]
     facts = {
         "is_simulated": True,
@@ -65,6 +66,12 @@ def report(analysis, decisions, runner=generate):
         "road_details": [model_context(r) for r in sorted(results, key=lambda r: (not r["lost_connection"], {"high": 0, "medium": 1, "unknown": 2, "low": 3}.get(r["impact"], 4)))[:6]],
         "road_details_omitted": max(0, len(results) - 6),
     }
+    if event_context is not None:
+        facts["event_context"] = event_context
+        facts["review_priorities"] = sorted({r.get("review_priority", "unknown") for r in decisions["recommendations"]})
+        # Keep context short; avoid free-form map labels and bulky OSM strings.
+        facts["road_details"] = [{k:v for k,v in row.items() if k not in ("name","osm_attributes")} for row in facts["road_details"][:3]]
+        facts["road_details_omitted"] = max(0, len(results)-len(facts["road_details"]))
     fallback = (
         f"Escenario simulado: {facts['directions']} sentidos evaluados; "
         f"{facts['lost_connections']} conexiones perdidas y "
@@ -73,18 +80,25 @@ def report(analysis, decisions, runner=generate):
         "No representa trafico real."
     )
     output = {"summary": fallback, "source": "rules", "model": None,
-              "requires_review": False}
+              "requires_review": False, "computed_summary": fallback,
+              "execution": {"status": "not_requested", "inference_verified": False}}
     endpoint = os.getenv("NEXUS_GENERATOR_URL")
-    if not endpoint or not SLOT.acquire(blocking=False):
+    if not use_model:
         return output
+    if not endpoint:
+        return {**output, "execution": {"status":"not_configured","inference_verified":False}}
+    if not SLOT.acquire(blocking=False):
+        return {**output, "execution": {"status":"fallback","reason":"busy","inference_verified":False}}
     try:
         note = runner(facts, endpoint).strip()
         if not note or len(note) > 1500 or "<think>" in note.lower():
             raise ValueError("Invalid summary")
-        return {"summary": note, "source": "qwen", "model": MODEL,
-                "requires_review": True}
+        if event_context is not None and ("simula" not in note.lower() and "hipot" not in note.lower()):
+            raise ValueError("Missing simulation disclaimer")
+        return {**output, "summary": note, "source": "qwen", "model": MODEL,
+                "requires_review": True, "execution": {"status":"success","inference_verified":True}}
     except Exception:
         log.warning("Generator unavailable; using computed summary", exc_info=True)
-        return output
+        return {**output, "execution": {"status":"fallback","reason":"provider_error_or_invalid_response","inference_verified":False}}
     finally:
         SLOT.release()
