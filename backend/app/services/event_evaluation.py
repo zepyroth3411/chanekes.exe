@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from typing import Literal
 from uuid import UUID
+from datetime import datetime, timezone
+from app.services.observations import list_for_event
+from app.services.evaluation_context import build_context
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,6 +26,7 @@ class HypotheticalChange(BaseModel):
 
 class EventEvaluationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    contract_version: Literal["1.0"] = "1.0"
     scenario_id: str = Field(min_length=1, max_length=80)
     changes: list[HypotheticalChange] = Field(min_length=1, max_length=10)
     baseline: dict[str, RoadStatus] = Field(default_factory=dict, max_length=100)
@@ -64,6 +68,9 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     engine = get_engine()
     analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor)
     advice = suggest(analysis)
+    observations = list_for_event(event_id) or []
+    context = build_context(event.model_dump(mode='json'), [o.model_dump(mode='json') for o in observations[-200:]], datetime.now(timezone.utc))
+    context['observations_omitted'] = max(0, len(observations)-200)
     return {
         "contract_version": "1.0",
         "event_id": str(event_id),
@@ -81,6 +88,8 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         "recommendations": [{**x, "decision_source": "rules", "requires_review": True} for x in advice["recommendations"]],
         "decision_source": "rules",
         "status": "completed",
+        "event_context": context,
+        "event_revision": event.updated_at.isoformat(),
         "requires_review": True,
         "model_execution": {"decision": {"status": "not_requested"}, "generator": {"status": "not_requested"}},
         "metrics": {"evaluated_directions": len(analysis["results"]), "lost_connections": sum(x["lost_connection"] for x in analysis["results"]), "recovered_connections": sum(x["recovered_connection"] for x in analysis["results"])},

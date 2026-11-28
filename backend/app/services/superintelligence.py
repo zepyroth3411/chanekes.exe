@@ -2,6 +2,7 @@
 from collections import defaultdict
 from functools import lru_cache
 from heapq import heappop, heappush
+from threading import Lock
 from math import isfinite
 from typing import Literal, Mapping, Any
 from app.services.roads import load_master_network, read_road_statuses
@@ -112,8 +113,16 @@ class RoadEngine:
                 'baseline': 'stored_statuses', 'persisted': False}
 
 
-@lru_cache(maxsize=1)
+_ENGINE_LOCK = Lock()
+
+
 def get_engine():
+    with _ENGINE_LOCK:
+        return _cached_engine()
+
+
+@lru_cache(maxsize=1)
+def _cached_engine():
     collection, graph = load_master_network()
     return RoadEngine(graph, collection['features'])
 
