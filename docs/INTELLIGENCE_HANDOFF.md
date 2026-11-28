@@ -1,5 +1,8 @@
 # NEXUS Intelligence — Guía de integración técnica
 
+> **Actualización de coordinación (28-nov-2026):** este documento describe una etapa anterior de integración. Para el contrato conjunto propuesto entre App/Core e Intelligence, consultar [NEXUS_SHARED_INTEGRATION_CONTRACT_V1.md](./NEXUS_SHARED_INTEGRATION_CONTRACT_V1.md). El sitio público ya permite reportes simulados limitados mediante `POST /events/public`, además de presencia y sincronización de incidentes. El contrato nuevo sigue en revisión; no constituye una API implementada.
+
+
 Documento de traspaso para el equipo de razonamiento y recomendaciones.
 **Estado: contrato actual y planes diferenciados, no funcionalidades ya implementadas.**
 
