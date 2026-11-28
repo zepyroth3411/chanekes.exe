@@ -11,6 +11,10 @@ async function proxy(request: NextRequest, { params }: Context) {
     return NextResponse.json({ detail: "Ruta inexistente" }, { status: 404 });
   }
 
+  if (path[0] === "events" && path.length >= 3 && ["observations", "scenario-candidates", "evaluate"].includes(path[2])) {
+    return NextResponse.json({ detail: "Ruta interna" }, { status: 403 });
+  }
+
   const isWrite = !["GET", "HEAD"].includes(request.method);
   // The legacy POST impact endpoint only computes affected segments; it never writes.
   const readOnlyImpact = request.method === "POST"

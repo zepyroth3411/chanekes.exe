@@ -27,7 +27,10 @@ class ImpactAdapterTests(unittest.TestCase):
         ]
         for p in self.patches:
             p.start()
-        self.client = TestClient(app)
+        auth = patch.dict("os.environ", {"NEXUS_OPERATOR_TOKEN": "test-only"})
+        auth.start()
+        self.addCleanup(auth.stop)
+        self.client = TestClient(app, headers={"Authorization": "Bearer test-only"})
 
     def tearDown(self):
         for p in reversed(self.patches):
