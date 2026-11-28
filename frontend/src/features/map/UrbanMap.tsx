@@ -492,7 +492,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   }, []);
 
   return (
-    <div className="relative h-[550px] w-full">
+    <div className="nexus-map relative h-full w-full min-w-0">
       <div ref={containerRef} className="h-full w-full" />
 
       {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
@@ -502,27 +502,33 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         style={{ left: "50%", top: "50%", width: 350, height: 350 }}
       />
 
-      <button
-        type="button"
-        onClick={() => toggleZoneRef.current()}
-        className={`absolute right-16 top-4 z-20 rounded-lg border px-3 py-2 text-sm font-semibold text-white shadow-lg ${zoneFixed ? "border-cyan-400 bg-cyan-900/95 hover:bg-cyan-800" : "border-slate-600 bg-slate-950/95 hover:bg-slate-800"}`}
-      >
-        {zoneFixed ? "Explorar otra zona" : "Fijar zona"}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          placingEventRef.current = !placingEventRef.current;
-          setPlacingEvent(placingEventRef.current);
-          setError(null);
-        }}
-        className={`absolute right-16 top-16 z-20 rounded-lg border px-3 py-2 text-sm font-semibold shadow-lg ${placingEvent ? "border-amber-400 bg-amber-700 text-white" : "border-slate-600 bg-slate-950/95 text-white hover:bg-slate-800"}`}
-      >
-        {placingEvent ? "Cancelar ubicación" : "+ Registrar incidente"}
-      </button>
-      <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-xl border border-slate-700 bg-slate-950/90 px-4 py-3 text-white shadow-xl">
-        <p className="text-sm font-semibold">NEXUS · Chihuahua</p>
+      {/* Controles táctiles: barra horizontal móvil, posiciones originales en escritorio. */}
+      <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-end gap-2 sm:pointer-events-none sm:inset-x-auto sm:right-16 sm:top-4 sm:flex-col sm:items-end sm:gap-3">
+        <button
+          type="button"
+          onClick={() => toggleZoneRef.current()}
+          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold text-white shadow-lg sm:pointer-events-auto sm:min-h-0 sm:flex-none sm:text-sm ${zoneFixed
+            ? "border-cyan-400 bg-cyan-900/95 hover:bg-cyan-800"
+            : "border-slate-600 bg-slate-950/95 hover:bg-slate-800"}`}
+        >
+          {zoneFixed ? "Explorar zona" : "Fijar zona"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            placingEventRef.current = !placingEventRef.current;
+            setPlacingEvent(placingEventRef.current);
+            setError(null);
+          }}
+          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg sm:pointer-events-auto sm:min-h-0 sm:flex-none sm:text-sm ${placingEvent
+            ? "border-amber-400 bg-amber-700 text-white"
+            : "border-slate-600 bg-slate-950/95 text-white hover:bg-slate-800"}`}
+        >
+          {placingEvent ? "Cancelar ubicación" : "+ Registrar incidente"}
+        </button>
+      </div>
+      <div className="pointer-events-none absolute left-3 top-[4.5rem] z-10 max-w-[65%] rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-2 text-white shadow-xl sm:left-4 sm:top-4 sm:max-w-none sm:px-4 sm:py-3">
+        <p className="text-xs font-semibold sm:text-sm">NEXUS · Chihuahua</p>
         <p className="mt-1 text-xs text-slate-400">
           {loading ? "Consultando calles..." : `${roadCount} segmentos dentro del círculo`}
         </p>
@@ -535,13 +541,13 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         )}
       </div>
 
-      <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-white shadow-2xl">
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 rounded-xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-80 sm:max-w-[calc(100%-2rem)] sm:p-4">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-cyan-400">NEXUS · Operations</p>
-        <h3 className="mt-1 text-sm font-semibold">Estado de zona</h3>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold">{metrics.active}</p><p className="text-[10px] text-slate-400">Incidentes</p></div>
-          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-amber-400">{metrics.affected}</p><p className="text-[10px] text-slate-400">Tramos</p></div>
-          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-purple-400">{metrics.fusions}</p><p className="text-[10px] text-slate-400">Fusiones</p></div>
+        <h3 className="mt-1 text-xs font-semibold sm:text-sm">Estado de zona</h3>
+        <div className="mt-2 grid grid-cols-3 gap-2 sm:mt-3">
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-xl font-bold sm:text-2xl">{metrics.active}</p><p className="text-[10px] text-slate-400">Incidentes</p></div>
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-xl font-bold text-amber-400 sm:text-2xl">{metrics.affected}</p><p className="text-[10px] text-slate-400">Tramos</p></div>
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-xl font-bold text-purple-400 sm:text-2xl">{metrics.fusions}</p><p className="text-[10px] text-slate-400">Fusiones</p></div>
         </div>
         <div
           role="status"
@@ -567,7 +573,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         </div>
       </div>
       {eventLocation && (
-        <div className="absolute bottom-4 right-4 z-30 max-h-[calc(100%-5rem)] w-[min(420px,calc(100%-2rem))] overflow-y-auto rounded-xl shadow-2xl">
+        <div className="absolute inset-0 z-40 flex items-end bg-slate-950/65 backdrop-blur-[2px] sm:inset-auto sm:bottom-4 sm:right-4 sm:block sm:max-h-[calc(100%-5rem)] sm:w-[min(420px,calc(100%-2rem))] sm:overflow-y-auto sm:rounded-xl sm:bg-transparent sm:shadow-2xl sm:backdrop-blur-none">
           <EventForm
             location={eventLocation}
             segmentIds={eventSegmentIds}
@@ -584,7 +590,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       )}
 
       {error && (
-        <div className="absolute bottom-4 right-4 z-20 max-w-sm rounded-lg border border-red-700 bg-red-950/95 p-3 text-xs text-red-200 shadow-xl">{error}</div>
+        <div className="absolute inset-x-3 top-32 z-30 rounded-lg border border-red-700 bg-red-950/95 p-3 text-xs text-red-200 shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto sm:max-w-sm">{error}</div>
       )}
     </div>
   );
