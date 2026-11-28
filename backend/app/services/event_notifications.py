@@ -30,7 +30,7 @@ def previews(events, *, engine, spatial, now, minutes=15, event_id=None,
 
     results = []
     for event in selected:
-        facts = context(event, engine, lookup, recent)
+        facts = context(event, engine, lookup, recent, now=now)
         results.append({"context": facts, "draft": render(facts, kind)})
     return {"items": results, "recent_count": len(recent),
             "window_minutes": minutes, "delivery_allowed": False}
