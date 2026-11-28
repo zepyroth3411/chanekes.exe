@@ -4,16 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection, LineString, MultiLineString } from "geojson";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { createEventPins } from "./EventPins";
+import EventForm from "./EventForm";
+import { createImpactRadiusOverlay } from "./ImpactRadiusOverlay";
 
-import {
-  getRoadsInViewport,
-  updateRoadStatus,
-  type RoadStatus,
-} from "@/lib/api";
+import { getRoadsInViewport, calculateEventImpact, type RoadStatus, type UrbanEvent } from "@/lib/api";
 
 const SOURCE_ID = "nexus-roads";
 const ROADS_LAYER = "nexus-road-lines";
-const SELECTED_LAYER = "nexus-road-selected";
 const CIRCLE_RADIUS_PX = 175;
 const CIRCLE_MARGIN_PX = 12;
 const REQUEST_DELAY_MS = 250;
@@ -42,15 +40,21 @@ const EMPTY_COLLECTION: RoadCollection = {
   features: [],
 };
 
-const STATUS_OPTIONS: {
-  value: RoadStatus;
-  label: string;
-  color: string;
-}[] = [
-  { value: "normal", label: "Normal", color: "#22c55e" },
-  { value: "congested", label: "Congestionada", color: "#facc15" },
-  { value: "blocked", label: "Bloqueada", color: "#ef4444" },
-];
+const EVENT_COLORS: Record<string, string> = {
+  accident: "#ef4444", flood: "#3b82f6", roadwork: "#f59e0b",
+  protest: "#a855f7", fire: "#f97316", weather: "#06b6d4", other: "#64748b",
+};
+
+function fusionColor(events: UrbanEvent[]): string {
+  const categories = [...new Set(events.map(event => event.category))].sort();
+  if (categories.length === 1) return EVENT_COLORS[categories[0]] ?? EVENT_COLORS.other;
+  const blends: Record<string, string> = {
+    "accident|fire": "#dc2626", "accident|flood": "#a855f7",
+    "accident|roadwork": "#f97316", "fire|flood": "#8b5cf6",
+    "flood|roadwork": "#06b6d4", "protest|roadwork": "#d946ef",
+  };
+  return blends[categories.join("|")] ?? "#d946ef";
+}
 
 // Recorta un tramo de línea contra un círculo en coordenadas de pantalla.
 // Devuelve los extremos del tramo que quedan dentro, o null si no cruza.
@@ -160,16 +164,19 @@ export default function UrbanMap() {
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
   const roadsRef = useRef<RoadCollection>(EMPTY_COLLECTION);
-  const selectedIdRef = useRef<string | null>(null);
+  const eventsRef = useRef<UrbanEvent[]>([]);
+  const eventPinsRef = useRef<ReturnType<typeof createEventPins> | null>(null);
+  const placingEventRef = useRef(false);
 
   const [zoneFixed, setZoneFixed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [roadCount, setRoadCount] = useState(0);
-  const [selectedRoad, setSelectedRoad] = useState<RoadProperties | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [zoomMessage, setZoomMessage] = useState(false);
+  const [placingEvent, setPlacingEvent] = useState(false);
+  const [eventLocation, setEventLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [eventSegmentIds, setEventSegmentIds] = useState<string[]>([]);
+  const [metrics, setMetrics] = useState({ active: 0, affected: 0, fusions: 0 });
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -177,6 +184,11 @@ export default function UrbanMap() {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let frame: number | null = null;
+    let pins: ReturnType<typeof createEventPins> | null = null;
+    let overlay: ReturnType<typeof createImpactRadiusOverlay> | null = null;
+    const impactCache = new Map<string, string[]>();
+    const impactPending = new Set<string>();
+    const impactAbort = new AbortController();
 
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -249,18 +261,70 @@ export default function UrbanMap() {
         circle.style.height = `${radius * 2}px`;
       }
 
+      const eventsByRoad = new Map<string, UrbanEvent[]>();
+      for (const event of eventsRef.current) {
+        if (event.status !== "active") continue;
+        const segmentIds = impactCache.get(event.id) ?? event.location.segment_ids ?? [];
+        for (const id of new Set(segmentIds)) {
+          const list = eventsByRoad.get(id) ?? [];
+          list.push(event);
+          eventsByRoad.set(id, list);
+        }
+      }
+      const colored = new Map([...eventsByRoad].map(([id, items]) => [id, fusionColor(items)]));
+
       const clipped: RoadCollection = {
         type: "FeatureCollection",
         features: roadsRef.current.features.flatMap((feature) => {
           const geometry = clipRoadToCircleAt(
             map, feature.geometry, cx, cy, Math.max(1, radius - 4),
           );
-          return geometry ? [{ ...feature, geometry }] : [];
+          if (!geometry) return [];
+          const color = colored.get(feature.properties.segment_id);
+          return [{ ...feature, geometry, properties: { ...feature.properties, ...(color ? { event_color: color } : {}) } }];
         }),
       };
       const source = map.getSource(SOURCE_ID) as GeoJSONSource;
       source.setData(clipped);
       setRoadCount(clipped.features.length);
+      const visible = new Set(clipped.features.map(feature => feature.properties.segment_id));
+      let affected = 0;
+      let fusions = 0;
+      for (const [id, items] of eventsByRoad) {
+        if (!visible.has(id)) continue;
+        affected++;
+        if (new Set(items.map(event => event.category)).size > 1) fusions++;
+      }
+      const active = eventsRef.current.filter(event => {
+        if (event.status !== "active") return false;
+        const p = map.project([event.location.longitude, event.location.latitude]);
+        return Math.hypot(p.x - cx, p.y - cy) <= Math.max(0, radius - 20);
+      }).length;
+      setMetrics(old => old.active === active && old.affected === affected && old.fusions === fusions ? old : { active, affected, fusions });
+      pins?.refresh();
+      overlay?.refresh();
+    }
+
+    function syncEventImpacts(events: UrbanEvent[]) {
+      if (disposed) return;
+      eventsRef.current = events;
+      overlay?.update(events);
+      renderCircle();
+      for (const event of events) {
+        if (event.status !== "active" || (event.impact_radius_m ?? 0) <= 0) continue;
+        if (impactCache.has(event.id) || impactPending.has(event.id)) continue;
+        impactPending.add(event.id);
+        void calculateEventImpact(event.id, impactAbort.signal)
+          .then(result => {
+            if (disposed || impactAbort.signal.aborted) return;
+            impactCache.set(event.id, result.affected_segment_ids);
+            renderCircle();
+          })
+          .catch(error => {
+            if (!impactAbort.signal.aborted) console.error("[NEXUS Spatial]", error);
+          })
+          .finally(() => impactPending.delete(event.id));
+      }
     }
 
     redrawRef.current = renderCircle;
@@ -288,8 +352,6 @@ export default function UrbanMap() {
         bounds.north - bounds.south > 0.25
       ) {
         roadsRef.current = EMPTY_COLLECTION;
-        selectedIdRef.current = null;
-        setSelectedRoad(null);
         setZoomMessage(true);
         setLoading(false);
         renderCircle();
@@ -308,19 +370,6 @@ export default function UrbanMap() {
         roadsRef.current = response as unknown as RoadCollection;
         renderCircle();
 
-        const selectedId = selectedIdRef.current;
-        if (selectedId) {
-          const selected = roadsRef.current.features.find(
-            (item) => item.properties.segment_id === selectedId,
-          );
-          if (selected) {
-            setSelectedRoad({ ...selected.properties });
-          } else {
-            selectedIdRef.current = null;
-            setSelectedRoad(null);
-            map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
-          }
-        }
         setLoading(false);
       } catch (cause) {
         if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) {
@@ -343,11 +392,6 @@ export default function UrbanMap() {
         // Regresar a exploración automática.
         fixedZoneRef.current = null;
         setZoneFixed(false);
-        selectedIdRef.current = null;
-        setSelectedRoad(null);
-        if (map.getLayer(SELECTED_LAYER)) {
-          map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
-        }
         scheduleRender();
         scheduleLoad();
         return;
@@ -383,42 +427,35 @@ export default function UrbanMap() {
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": [
-            "match", ["get", "status"],
-            "blocked", "#ef4444",
-            "congested", "#facc15",
-            "#22c55e",
+            "coalesce", ["get", "event_color"],
+            ["match", ["get", "status"], "blocked", "#ef4444", "congested", "#facc15", "#22c55e"],
           ],
           "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2, 16, 5, 18, 7],
           "line-opacity": 0.9,
         },
       });
-      map.addLayer({
-        id: SELECTED_LAYER,
-        type: "line",
-        source: SOURCE_ID,
-        filter: ["==", ["get", "segment_id"], ""],
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#38bdf8", "line-width": 8, "line-opacity": 1 },
-      });
+      overlay = createImpactRadiusOverlay(map, circleMetrics, ROADS_LAYER);
+      pins = createEventPins(map, circleMetrics, syncEventImpacts);
+      eventPinsRef.current = pins;
 
-      map.on("click", ROADS_LAYER, (event) => {
-        const p = event.point;
+      map.on("click", event => {
+        if (!placingEventRef.current) return;
         const { cx, cy, radius } = circleMetrics();
-        const dx = p.x - cx;
-        const dy = p.y - cy;
-        if (dx * dx + dy * dy > radius ** 2) return;
-
-        const id = String(event.features?.[0]?.properties?.segment_id ?? "");
-        const road = roadsRef.current.features.find((f) => f.properties.segment_id === id);
-        if (!road) return;
-        selectedIdRef.current = id;
-        setSelectedRoad({ ...road.properties });
-        setNotice(null);
+        if (Math.hypot(event.point.x - cx, event.point.y - cy) > Math.max(0, radius - 8)) return;
+        const hits = map.queryRenderedFeatures(event.point, { layers: [ROADS_LAYER] });
+        const segmentId = String(hits[0]?.properties?.segment_id ?? "");
+        if (!segmentId) {
+          setError("Selecciona una calle dentro del círculo para registrar el incidente.");
+          return;
+        }
+        placingEventRef.current = false;
+        setPlacingEvent(false);
+        setEventSegmentIds([segmentId]);
+        setEventLocation({ latitude: event.lngLat.lat, longitude: event.lngLat.lng });
         setError(null);
-        map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], id]);
       });
       map.on("mouseenter", ROADS_LAYER, () => {
-        map.getCanvas().style.cursor = "pointer";
+        map.getCanvas().style.cursor = placingEventRef.current ? "crosshair" : "";
       });
       map.on("mouseleave", ROADS_LAYER, () => {
         map.getCanvas().style.cursor = "";
@@ -441,6 +478,10 @@ export default function UrbanMap() {
       if (timer) clearTimeout(timer);
       if (frame !== null) cancelAnimationFrame(frame);
       controllerRef.current?.abort();
+      impactAbort.abort();
+      pins?.destroy();
+      overlay?.destroy();
+      eventPinsRef.current = null;
       requestIdRef.current += 1;
       toggleZoneRef.current = () => {};
       redrawRef.current = () => {};
@@ -448,49 +489,6 @@ export default function UrbanMap() {
       if (mapRef.current === map) mapRef.current = null;
     };
   }, []);
-
-  async function changeRoadStatus(status: RoadStatus) {
-    const road = selectedRoad;
-    const map = mapRef.current;
-    if (!road || !map || saving) return;
-
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await updateRoadStatus(road.segment_id, status, true);
-      roadsRef.current = {
-        ...roadsRef.current,
-        features: roadsRef.current.features.map((feature) =>
-          feature.properties.segment_id === result.segment_id
-            ? { ...feature, properties: { ...feature.properties, status: result.status } }
-            : feature,
-        ),
-      };
-
-      // Redibujar con el mismo círculo geográfico que estaba fijado.
-      redrawRef.current();
-      setSelectedRoad((current) => current?.segment_id === result.segment_id
-        ? { ...current, status: result.status }
-        : current,
-      );
-      setNotice("Estado guardado correctamente");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No fue posible guardar el estado");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function clearSelection() {
-    const map = mapRef.current;
-    selectedIdRef.current = null;
-    if (map?.getLayer(SELECTED_LAYER)) {
-      map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
-    }
-    setSelectedRoad(null);
-    setNotice(null);
-  }
 
   return (
     <div className="relative h-[550px] w-full">
@@ -511,6 +509,17 @@ export default function UrbanMap() {
         {zoneFixed ? "Explorar otra zona" : "Fijar zona"}
       </button>
 
+      <button
+        type="button"
+        onClick={() => {
+          placingEventRef.current = !placingEventRef.current;
+          setPlacingEvent(placingEventRef.current);
+          setError(null);
+        }}
+        className={`absolute right-16 top-16 z-20 rounded-lg border px-3 py-2 text-sm font-semibold shadow-lg ${placingEvent ? "border-amber-400 bg-amber-700 text-white" : "border-slate-600 bg-slate-950/95 text-white hover:bg-slate-800"}`}
+      >
+        {placingEvent ? "Cancelar ubicación" : "+ Registrar incidente"}
+      </button>
       <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-xl border border-slate-700 bg-slate-950/90 px-4 py-3 text-white shadow-xl">
         <p className="text-sm font-semibold">NEXUS · Chihuahua</p>
         <p className="mt-1 text-xs text-slate-400">
@@ -525,39 +534,29 @@ export default function UrbanMap() {
         )}
       </div>
 
-      {selectedRoad && (
-        <div className="absolute bottom-4 left-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-white shadow-2xl">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs text-slate-400">Inspector vial</p>
-              <h3 className="mt-1 font-semibold">{selectedRoad.name || "Sin nombre"}</h3>
-            </div>
-            <button type="button" onClick={clearSelection} className="text-slate-400 hover:text-white" aria-label="Cerrar inspector">✕</button>
-          </div>
-          <p className="mt-3 break-all font-mono text-[11px] text-cyan-400">{selectedRoad.segment_id}</p>
-          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-            <div><p className="text-xs text-slate-400">Longitud</p><p>{selectedRoad.length_m} m</p></div>
-            <div><p className="text-xs text-slate-400">Estado actual</p><p className="capitalize">{selectedRoad.status}</p></div>
-          </div>
-          <div className="mt-4 space-y-2">
-            <p className="text-xs text-slate-400">Cambiar estado (simulado)</p>
-            <div className="grid grid-cols-3 gap-2">
-              {STATUS_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void changeRoadStatus(option.value)}
-                  className={`rounded-lg border px-2 py-2 text-[11px] transition disabled:opacity-50 ${selectedRoad.status === option.value ? "border-cyan-400 bg-slate-700" : "border-slate-700 bg-slate-900 hover:bg-slate-800"}`}
-                >
-                  <span className="mx-auto mb-1 block h-2 w-2 rounded-full" style={{ backgroundColor: option.color }} />
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {saving && <p className="mt-3 text-xs text-slate-400">Guardando estado...</p>}
-          {notice && <p className="mt-3 text-xs text-emerald-400">{notice}</p>}
+      <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-white shadow-2xl">
+        <p className="text-[11px] font-semibold uppercase tracking-widest text-cyan-400">NEXUS · Operations</p>
+        <h3 className="mt-1 text-sm font-semibold">Estado de zona</h3>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold">{metrics.active}</p><p className="text-[10px] text-slate-400">Incidentes</p></div>
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-amber-400">{metrics.affected}</p><p className="text-[10px] text-slate-400">Tramos</p></div>
+          <div className="rounded-lg bg-slate-900 p-2 text-center"><p className="text-2xl font-bold text-purple-400">{metrics.fusions}</p><p className="text-[10px] text-slate-400">Fusiones</p></div>
+        </div>
+        <p className="mt-3 border-t border-slate-800 pt-2 text-[11px] text-slate-400">{zoneFixed ? "Zona fijada" : "Exploración activa"} · Datos locales</p>
+      </div>
+      {eventLocation && (
+        <div className="absolute bottom-4 right-4 z-30 max-h-[calc(100%-5rem)] w-[min(420px,calc(100%-2rem))] overflow-y-auto rounded-xl shadow-2xl">
+          <EventForm
+            location={eventLocation}
+            segmentIds={eventSegmentIds}
+            onCancel={() => setEventLocation(null)}
+            onCreated={created => {
+              eventPinsRef.current?.add(created);
+              setEventLocation(null);
+              placingEventRef.current = false;
+              setPlacingEvent(false);
+            }}
+          />
         </div>
       )}
 
