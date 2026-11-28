@@ -40,8 +40,11 @@ class Recommendation(BaseModel):
     target_node: str
     action: Literal["review_access", "review_detour", "monitor"]
     note: str
-    decision_source: Literal["rules"]
+    decision_source: Literal["rules", "laya"]
     requires_review: Literal[True]
+    review_priority: Literal["low", "medium", "high", "critical"]
+    policy_reasons: list[str]
+    model_score: float | None = None
 
 class Metrics(BaseModel):
     evaluated_directions: int
@@ -49,7 +52,11 @@ class Metrics(BaseModel):
     recovered_connections: int
 
 class ProviderExecution(BaseModel):
-    status: Literal["not_requested"]
+    status: Literal["not_requested", "not_configured", "skipped", "fallback", "success"]
+    inference_verified: bool = False
+    model: str | None = None
+    reason: str | None = None
+    elapsed_ms: int | None = None
 
 class ModelExecution(BaseModel):
     decision: ProviderExecution
@@ -66,7 +73,10 @@ class EventEvaluationResponse(BaseModel):
     selection: list[HypotheticalChange]
     analysis: Analysis
     recommendations: list[Recommendation]
-    decision_source: Literal["rules"]
+    decision_source: Literal["rules", "hybrid"]
+    policy_version: str
+    report: dict[str, Any]
+    notification: dict[str, Any]
     status: Literal["completed"]
     event_context: dict[str, Any]
     event_revision: str
@@ -74,5 +84,5 @@ class EventEvaluationResponse(BaseModel):
     requires_review: Literal[True]
     model_execution: ModelExecution
     metrics: Metrics
-    model_inference_verified: Literal[False]
+    model_inference_verified: bool
     limitations: list[str]
