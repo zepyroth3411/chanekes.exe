@@ -23,7 +23,11 @@ def configured():
 
 
 def choose(item, endpoint, *, event_context=None):
-    facts = model_context(item)
+    if event_context is not None:
+        from app.services.road_model_facts import road_facts
+        facts = road_facts(item)
+    else:
+        facts = model_context(item)
     facts["route_exists"] = item["after"] is not None
     if event_context is not None:
         facts["event_context"] = event_context

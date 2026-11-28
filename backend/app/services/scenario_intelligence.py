@@ -36,7 +36,6 @@ def coordinate(analysis, event_context, *, use_models=False, chooser=None, runne
                     item = deepcopy(analysis["results"][i])
                     # Exclude untrusted street labels from provider input.
                     item.get("road_context", {}).pop("name", None)
-                    item.get("road_context", {}).pop("osm_attributes", None)
                     action, score = (chooser or decision.choose)(item, endpoint, event_context=context)
                     if action not in ACTION_LEVELS or type(score) not in (int,float) or not isfinite(score) or not 0 <= score <= 1:
                         raise ValueError("Invalid decision")
@@ -61,6 +60,7 @@ def coordinate(analysis, event_context, *, use_models=False, chooser=None, runne
             "simulation":True,"persisted":False,"requires_review":True,
             "rules":rules["recommendations"],"recommendations":recs,
             "decision_source": decisions["mode"],
+            "model_inference_verified": state["inference_verified"] or generator_state["inference_verified"],
             "event_context":context,"report":report,"notification":notification,
             "model_execution":{"decision":{**state,"model":decision.MODEL},
                                "generator":{**generator_state,"model":generator.MODEL}}}

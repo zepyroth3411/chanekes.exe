@@ -1,5 +1,5 @@
 """Versioned road-review policy; no model is allowed to weaken a mandatory action."""
-from app.services.decision import NOTES
+from app.services.road_model_facts import osm_facts
 from app.services.superintelligence import suggest
 
 POLICY_VERSION = "road-review-v1"
@@ -26,6 +26,15 @@ def specialized_rules(analysis, context):
         if item.get("road_context", {}).get("weak_bridge") and item["new_status"] != "normal":
             level = max(level, 2)
             reasons.append("structural_vulnerability")
+        road = item.get("road_context", {})
+        if item["new_status"] != "normal" and road.get("highway") in ("motorway","trunk","primary"):
+            level = max(level, 1)
+            reasons.append("major_road_review")
+        tags = osm_facts(road.get("osm_attributes",{}))
+        lanes = tags.get("lanes",{})
+        if item["new_status"] != "normal" and lanes.get("coverage_complete") and not lanes.get("mixed_or_unparsed") and lanes.get("values")==[1]:
+            level = max(level, 1)
+            reasons.append("mapped_single_lane_review")
         if item.get("recovered_connection"):
             level = max(level, 1)
             reasons.append("hypothetical_recovery_verify_access")
@@ -36,6 +45,8 @@ def specialized_rules(analysis, context):
         if context["observations_after_resolution"] or context["spatial_mismatch_count"]:
             level = max(level, 1)
             reasons.append("observation_conflict_review")
+        if context["event_text_mentions"] or any(context["observation_text_mentions"].values()):
+            reasons.append("unverified_mentions_review")
         if context["event_status"] == "resolved":
             reasons.append("resolution_not_physical_reopening")
         # Reported severity and conflicting mentions adjust review priority, not road states.

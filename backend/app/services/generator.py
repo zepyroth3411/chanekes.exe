@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 from threading import BoundedSemaphore
 from urllib.request import Request, urlopen
 
@@ -37,6 +38,8 @@ def generate(facts, endpoint):
         "options": {"temperature": 0.1, "num_ctx": 4096, "num_predict": 180},
         "keep_alive": "5m",
     }
+    if "event_context" in facts:
+        payload["system"] += " En este modo explica solo cualitativamente por que se requiere revision. No escribas cifras ni unidades de tiempo o velocidad; el resumen calculado se muestra por separado."
     request = Request(endpoint, data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json"}, method="POST")
     with urlopen(request, timeout=30) as response:
@@ -54,6 +57,11 @@ def generate(facts, endpoint):
 def report(analysis, decisions, runner=None, *, event_context=None, use_model=True):
     runner = runner or generate
     results = analysis["results"]
+    if event_context is not None:
+        from app.services.road_model_facts import road_facts
+        projection = road_facts
+    else:
+        projection = model_context
     facts = {
         "is_simulated": True,
         "directions": len(results),
@@ -63,15 +71,13 @@ def report(analysis, decisions, runner=None, *, event_context=None, use_model=Tr
                           for level in ("high", "medium", "low", "unknown")},
         "actions": sorted({r["action"] for r in decisions["recommendations"]}),
         "recovered_connections": sum(r.get("recovered_connection", False) for r in results),
-        "road_details": [model_context(r) for r in sorted(results, key=lambda r: (not r["lost_connection"], {"high": 0, "medium": 1, "unknown": 2, "low": 3}.get(r["impact"], 4)))[:6]],
-        "road_details_omitted": max(0, len(results) - 6),
+        "road_details": [projection(r) for r in sorted(results, key=lambda r: (not r["lost_connection"], {"high": 0, "medium": 1, "unknown": 2, "low": 3}.get(r["impact"], 4)))[:(3 if event_context is not None else 6)]],
+        "road_details_omitted": max(0, len(results) - (3 if event_context is not None else 6)),
     }
     if event_context is not None:
         facts["event_context"] = event_context
         facts["review_priorities"] = sorted({r.get("review_priority", "unknown") for r in decisions["recommendations"]})
-        # Keep context short; avoid free-form map labels and bulky OSM strings.
-        facts["road_details"] = [{k:v for k,v in row.items() if k not in ("name","osm_attributes")} for row in facts["road_details"][:3]]
-        facts["road_details_omitted"] = max(0, len(results)-len(facts["road_details"]))
+        facts["policy_reasons"] = sorted({reason for r in decisions["recommendations"] for reason in r.get("policy_reasons",[])})
     fallback = (
         f"Escenario simulado: {facts['directions']} sentidos evaluados; "
         f"{facts['lost_connections']} conexiones perdidas y "
@@ -79,6 +85,8 @@ def report(analysis, decisions, runner=None, *, event_context=None, use_model=Tr
         "Consultar las medidas de revision y verificar condiciones de campo. "
         "No representa trafico real."
     )
+    if event_context is not None:
+        fallback += f" Recuperaciones hipoteticas: {facts['recovered_connections']}. Observaciones validas no verificadas: {event_context['valid_observation_count']}."
     output = {"summary": fallback, "source": "rules", "model": None,
               "requires_review": False, "computed_summary": fallback,
               "execution": {"status": "not_requested", "inference_verified": False}}
@@ -95,6 +103,8 @@ def report(analysis, decisions, runner=None, *, event_context=None, use_model=Tr
             raise ValueError("Invalid summary")
         if event_context is not None and ("simula" not in note.lower() and "hipot" not in note.lower()):
             raise ValueError("Missing simulation disclaimer")
+        if event_context is not None and (any(c.isdigit() for c in note) or re.search(r"\b(minutos?|horas?|km/h|vehiculos? por hora|confirmad[oa]s?)\b", note.lower())):
+            raise ValueError("Unapproved quantitative or confirmation claim")
         return {**output, "summary": note, "source": "qwen", "model": MODEL,
                 "requires_review": True, "execution": {"status":"success","inference_verified":True}}
     except Exception:
