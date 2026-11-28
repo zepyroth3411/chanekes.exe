@@ -9,7 +9,7 @@ import EventForm from "./EventForm";
 import { createImpactRadiusOverlay } from "./ImpactRadiusOverlay";
 import { createVehicleSimulation, type VehicleSettings, type VehicleStats } from "./VehicleSimulation";
 
-import { getRoadsInViewport, calculateEventImpact, type RoadStatus, type UrbanEvent } from "@/lib/api";
+import { getRoadsInViewport, getVehicleNetwork, calculateEventImpact, type RoadStatus, type UrbanEvent } from "@/lib/api";
 
 const SOURCE_ID = "nexus-roads";
 const ROADS_LAYER = "nexus-road-lines";
@@ -361,7 +361,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         bounds.north - bounds.south > 0.25
       ) {
         roadsRef.current = EMPTY_COLLECTION;
-        vehicles?.setRoads([]);
+        vehicles?.setNetwork({ network_id: "", scope: "directed_viewport_only", edges: [], edge_count: 0 });
         setZoomMessage(true);
         setLoading(false);
         renderCircle();
@@ -378,10 +378,20 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
           return;
         }
         roadsRef.current = response as unknown as RoadCollection;
-        vehicles?.setRoads(roadsRef.current.features);
         renderCircle();
-
         setLoading(false);
+        // Separate bounded graph request. Failure must not interrupt the
+        // road layer or event pins and should be visible in the controls.
+        void getVehicleNetwork(bounds, controller.signal)
+          .then(network => {
+            if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) return;
+            vehicles?.setNetwork(network);
+          })
+          .catch(cause => {
+            if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) return;
+            vehicles?.setNetwork({ network_id: "", scope: "directed_viewport_only", edges: [], edge_count: 0 });
+            console.warn("[NEXUS Vehicles]", cause);
+          });
       } catch (cause) {
         if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) {
           return;
@@ -570,7 +580,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
             </div>
             <p className="mt-2 text-[11px] text-slate-400">
               {vehicleStats.available > 0
-                ? `${vehicleStats.active} vehículos · ${vehicleStats.available} recorridos viales disponibles`
+                ? `${vehicleStats.active} vehículos · ${vehicleStats.available} aristas dirigidas disponibles`
                 : "Acércate al mapa para cargar calles"}
             </p>
             <div className="mt-3 flex gap-2">
@@ -591,7 +601,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
               </button>
             </div>
             <p className="mt-2 text-[10px] leading-relaxed text-amber-200">
-              Prototipo: movimientos ficticios sobre geometrías viales. Todavía sin semáforos, congestión ni desvíos por incidentes.
+              Prototipo: recorridos sobre aristas dirigidas del Core. Aún sin orígenes/destinos, semáforos, congestión ni desvíos por incidentes.
             </p>
           </section>
         )}
