@@ -1,0 +1,569 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import maplibregl, { type GeoJSONSource } from "maplibre-gl";
+import type { FeatureCollection, LineString, MultiLineString } from "geojson";
+import "maplibre-gl/dist/maplibre-gl.css";
+
+import {
+  getRoadsInViewport,
+  updateRoadStatus,
+  type RoadStatus,
+} from "@/lib/api";
+
+const SOURCE_ID = "nexus-roads";
+const ROADS_LAYER = "nexus-road-lines";
+const SELECTED_LAYER = "nexus-road-selected";
+const CIRCLE_RADIUS_PX = 175;
+const CIRCLE_MARGIN_PX = 12;
+const REQUEST_DELAY_MS = 250;
+
+interface RoadProperties {
+  segment_id: string;
+  name: string;
+  highway: string;
+  length_m: number;
+  status: RoadStatus;
+  [key: string]: unknown;
+}
+
+type RoadGeometry = LineString | MultiLineString;
+type RoadCollection = FeatureCollection<RoadGeometry, RoadProperties>;
+type Point = [number, number];
+type Bounds = { west: number; south: number; east: number; north: number };
+type FixedZone = {
+  center: maplibregl.LngLat;
+  eastEdge: maplibregl.LngLat;
+  bounds: Bounds;
+};
+
+const EMPTY_COLLECTION: RoadCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+const STATUS_OPTIONS: {
+  value: RoadStatus;
+  label: string;
+  color: string;
+}[] = [
+  { value: "normal", label: "Normal", color: "#22c55e" },
+  { value: "congested", label: "Congestionada", color: "#facc15" },
+  { value: "blocked", label: "Bloqueada", color: "#ef4444" },
+];
+
+// Recorta un tramo de línea contra un círculo en coordenadas de pantalla.
+// Devuelve los extremos del tramo que quedan dentro, o null si no cruza.
+function clipSegmentToCircle(
+  a: Point,
+  b: Point,
+  cx: number,
+  cy: number,
+  radius: number,
+): [Point, Point] | null {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const qa = dx * dx + dy * dy;
+  if (qa < 1e-12) return null;
+
+  const fx = a[0] - cx;
+  const fy = a[1] - cy;
+  const qb = 2 * (fx * dx + fy * dy);
+  const qc = fx * fx + fy * fy - radius * radius;
+  const discriminant = qb * qb - 4 * qa * qc;
+
+  const cuts = [0, 1];
+  if (discriminant >= 0) {
+    const root = Math.sqrt(discriminant);
+    const t1 = (-qb - root) / (2 * qa);
+    const t2 = (-qb + root) / (2 * qa);
+    if (t1 > 0 && t1 < 1) cuts.push(t1);
+    if (t2 > 0 && t2 < 1) cuts.push(t2);
+  }
+  cuts.sort((x, y) => x - y);
+
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const t0 = cuts[i];
+    const t1 = cuts[i + 1];
+    if (t1 - t0 < 1e-9) continue;
+    const mid = (t0 + t1) / 2;
+    const mx = fx + mid * dx;
+    const my = fy + mid * dy;
+    if (mx * mx + my * my <= radius * radius) {
+      return [
+        [a[0] + t0 * dx, a[1] + t0 * dy],
+        [a[0] + t1 * dx, a[1] + t1 * dy],
+      ];
+    }
+  }
+  return null;
+}
+
+function clipRoadToCircleAt(
+  map: maplibregl.Map,
+  geometry: RoadGeometry,
+  cx: number,
+  cy: number,
+  radius: number,
+): MultiLineString | null {
+  const result: number[][][] = [];
+  const paths = geometry.type === "LineString"
+    ? [geometry.coordinates]
+    : geometry.coordinates;
+
+  for (const path of paths) {
+    let current: number[][] = [];
+    for (let i = 1; i < path.length; i++) {
+      const pa = map.project([path[i - 1][0], path[i - 1][1]]);
+      const pb = map.project([path[i][0], path[i][1]]);
+      const clipped = clipSegmentToCircle(
+        [pa.x, pa.y], [pb.x, pb.y], cx, cy, radius,
+      );
+
+      if (!clipped) {
+        if (current.length >= 2) result.push(current);
+        current = [];
+        continue;
+      }
+
+      const p0 = map.unproject(clipped[0]);
+      const p1 = map.unproject(clipped[1]);
+      const start: Point = [p0.lng, p0.lat];
+      const end: Point = [p1.lng, p1.lat];
+
+      if (current.length > 0) {
+        const prev = current[current.length - 1];
+        const continuous =
+          Math.abs(prev[0] - start[0]) < 1e-8 &&
+          Math.abs(prev[1] - start[1]) < 1e-8;
+        if (!continuous) {
+          if (current.length >= 2) result.push(current);
+          current = [];
+        }
+      }
+      if (current.length === 0) current.push(start);
+      current.push(end);
+    }
+    if (current.length >= 2) result.push(current);
+  }
+
+  return result.length ? { type: "MultiLineString", coordinates: result } : null;
+}
+
+export default function UrbanMap() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const circleRef = useRef<HTMLDivElement>(null);
+  const fixedZoneRef = useRef<FixedZone | null>(null);
+  const toggleZoneRef = useRef<() => void>(() => {});
+  const redrawRef = useRef<() => void>(() => {});
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const roadsRef = useRef<RoadCollection>(EMPTY_COLLECTION);
+  const selectedIdRef = useRef<string | null>(null);
+
+  const [zoneFixed, setZoneFixed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [roadCount, setRoadCount] = useState(0);
+  const [selectedRoad, setSelectedRoad] = useState<RoadProperties | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [zoomMessage, setZoomMessage] = useState(false);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let frame: number | null = null;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [-106.075, 28.633],
+      zoom: 14.5,
+      pitch: 0,
+      bearing: 0,
+    });
+    mapRef.current = map;
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    function circleRadius(): number {
+      const el = map.getContainer();
+      return Math.max(
+        1,
+        Math.min(
+          CIRCLE_RADIUS_PX,
+          el.clientWidth / 2 - CIRCLE_MARGIN_PX,
+          el.clientHeight / 2 - CIRCLE_MARGIN_PX,
+        ),
+      );
+    }
+
+    function circleMetrics() {
+      const el = map.getContainer();
+      const fixed = fixedZoneRef.current;
+      if (!fixed) {
+        return {
+          cx: el.clientWidth / 2,
+          cy: el.clientHeight / 2,
+          radius: circleRadius(),
+        };
+      }
+      const center = map.project(fixed.center);
+      const edge = map.project(fixed.eastEdge);
+      const radius = Math.hypot(edge.x - center.x, edge.y - center.y);
+      return { cx: center.x, cy: center.y, radius };
+    }
+
+    function boundsAroundCircle(): Bounds {
+      const el = map.getContainer();
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      const radius = circleRadius();
+      const corners = [
+        map.unproject([cx - radius, cy - radius]),
+        map.unproject([cx + radius, cy - radius]),
+        map.unproject([cx + radius, cy + radius]),
+        map.unproject([cx - radius, cy + radius]),
+      ];
+      return {
+        west: Math.min(...corners.map((p) => p.lng)),
+        south: Math.min(...corners.map((p) => p.lat)),
+        east: Math.max(...corners.map((p) => p.lng)),
+        north: Math.max(...corners.map((p) => p.lat)),
+      };
+    }
+
+    function renderCircle() {
+      if (disposed || !map.getSource(SOURCE_ID)) return;
+      const { cx, cy, radius } = circleMetrics();
+
+      // La referencia visual se mueve con el terreno al fijar la zona.
+      if (circleRef.current) {
+        const circle = circleRef.current;
+        circle.style.left = `${cx}px`;
+        circle.style.top = `${cy}px`;
+        circle.style.width = `${radius * 2}px`;
+        circle.style.height = `${radius * 2}px`;
+      }
+
+      const clipped: RoadCollection = {
+        type: "FeatureCollection",
+        features: roadsRef.current.features.flatMap((feature) => {
+          const geometry = clipRoadToCircleAt(
+            map, feature.geometry, cx, cy, Math.max(1, radius - 4),
+          );
+          return geometry ? [{ ...feature, geometry }] : [];
+        }),
+      };
+      const source = map.getSource(SOURCE_ID) as GeoJSONSource;
+      source.setData(clipped);
+      setRoadCount(clipped.features.length);
+    }
+
+    redrawRef.current = renderCircle;
+
+    function scheduleRender() {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        renderCircle();
+      });
+    }
+
+    async function loadCircle() {
+      if (disposed || !map.isStyleLoaded()) return;
+
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const requestId = ++requestIdRef.current;
+
+      const bounds = fixedZoneRef.current?.bounds ?? boundsAroundCircle();
+
+      if (
+        bounds.east - bounds.west > 0.25 ||
+        bounds.north - bounds.south > 0.25
+      ) {
+        roadsRef.current = EMPTY_COLLECTION;
+        selectedIdRef.current = null;
+        setSelectedRoad(null);
+        setZoomMessage(true);
+        setLoading(false);
+        renderCircle();
+        return;
+      }
+
+      setZoomMessage(false);
+      setLoading(true);
+      setError(null);
+
+      try {
+        const response = await getRoadsInViewport(bounds, controller.signal);
+        if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) {
+          return;
+        }
+        roadsRef.current = response as unknown as RoadCollection;
+        renderCircle();
+
+        const selectedId = selectedIdRef.current;
+        if (selectedId) {
+          const selected = roadsRef.current.features.find(
+            (item) => item.properties.segment_id === selectedId,
+          );
+          if (selected) {
+            setSelectedRoad({ ...selected.properties });
+          } else {
+            selectedIdRef.current = null;
+            setSelectedRoad(null);
+            map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
+          }
+        }
+        setLoading(false);
+      } catch (cause) {
+        if (disposed || controller.signal.aborted || requestId !== requestIdRef.current) {
+          return;
+        }
+        setLoading(false);
+        setError(cause instanceof Error ? cause.message : "No se pudieron cargar las calles");
+      }
+    }
+
+    function scheduleLoad() {
+      if (fixedZoneRef.current) return;
+      if (timer) clearTimeout(timer);
+      controllerRef.current?.abort();
+      timer = setTimeout(() => void loadCircle(), REQUEST_DELAY_MS);
+    }
+
+    toggleZoneRef.current = () => {
+      if (fixedZoneRef.current) {
+        // Regresar a exploración automática.
+        fixedZoneRef.current = null;
+        setZoneFixed(false);
+        selectedIdRef.current = null;
+        setSelectedRoad(null);
+        if (map.getLayer(SELECTED_LAYER)) {
+          map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
+        }
+        scheduleRender();
+        scheduleLoad();
+        return;
+      }
+
+      // Capturar la ubicación y el tamaño geográfico de la zona actual.
+      if (timer) clearTimeout(timer);
+      const el = map.getContainer();
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      const radius = circleRadius();
+      fixedZoneRef.current = {
+        center: map.unproject([cx, cy]),
+        eastEdge: map.unproject([cx + radius, cy]),
+        bounds: boundsAroundCircle(),
+      };
+      setZoneFixed(true);
+      scheduleRender();
+      void loadCircle();
+    };
+
+    map.once("load", () => {
+      if (disposed) return;
+      map.addSource(SOURCE_ID, {
+        type: "geojson",
+        data: EMPTY_COLLECTION,
+        promoteId: "segment_id",
+      });
+      map.addLayer({
+        id: ROADS_LAYER,
+        type: "line",
+        source: SOURCE_ID,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": [
+            "match", ["get", "status"],
+            "blocked", "#ef4444",
+            "congested", "#facc15",
+            "#22c55e",
+          ],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2, 16, 5, 18, 7],
+          "line-opacity": 0.9,
+        },
+      });
+      map.addLayer({
+        id: SELECTED_LAYER,
+        type: "line",
+        source: SOURCE_ID,
+        filter: ["==", ["get", "segment_id"], ""],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#38bdf8", "line-width": 8, "line-opacity": 1 },
+      });
+
+      map.on("click", ROADS_LAYER, (event) => {
+        const p = event.point;
+        const { cx, cy, radius } = circleMetrics();
+        const dx = p.x - cx;
+        const dy = p.y - cy;
+        if (dx * dx + dy * dy > radius ** 2) return;
+
+        const id = String(event.features?.[0]?.properties?.segment_id ?? "");
+        const road = roadsRef.current.features.find((f) => f.properties.segment_id === id);
+        if (!road) return;
+        selectedIdRef.current = id;
+        setSelectedRoad({ ...road.properties });
+        setNotice(null);
+        setError(null);
+        map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], id]);
+      });
+      map.on("mouseenter", ROADS_LAYER, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", ROADS_LAYER, () => {
+        map.getCanvas().style.cursor = "";
+      });
+
+      void loadCircle();
+    });
+
+    // Mantiene el recorte circular también durante el arrastre y zoom.
+    map.on("move", scheduleRender);
+    map.on("moveend", scheduleLoad);
+    map.on("resize", () => {
+      scheduleRender();
+      scheduleLoad();
+    });
+    map.on("error", (event) => console.error("[NEXUS MapLibre]", event.error));
+
+    return () => {
+      disposed = true;
+      if (timer) clearTimeout(timer);
+      if (frame !== null) cancelAnimationFrame(frame);
+      controllerRef.current?.abort();
+      requestIdRef.current += 1;
+      toggleZoneRef.current = () => {};
+      redrawRef.current = () => {};
+      map.remove();
+      if (mapRef.current === map) mapRef.current = null;
+    };
+  }, []);
+
+  async function changeRoadStatus(status: RoadStatus) {
+    const road = selectedRoad;
+    const map = mapRef.current;
+    if (!road || !map || saving) return;
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await updateRoadStatus(road.segment_id, status, true);
+      roadsRef.current = {
+        ...roadsRef.current,
+        features: roadsRef.current.features.map((feature) =>
+          feature.properties.segment_id === result.segment_id
+            ? { ...feature, properties: { ...feature.properties, status: result.status } }
+            : feature,
+        ),
+      };
+
+      // Redibujar con el mismo círculo geográfico que estaba fijado.
+      redrawRef.current();
+      setSelectedRoad((current) => current?.segment_id === result.segment_id
+        ? { ...current, status: result.status }
+        : current,
+      );
+      setNotice("Estado guardado correctamente");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No fue posible guardar el estado");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function clearSelection() {
+    const map = mapRef.current;
+    selectedIdRef.current = null;
+    if (map?.getLayer(SELECTED_LAYER)) {
+      map.setFilter(SELECTED_LAYER, ["==", ["get", "segment_id"], ""]);
+    }
+    setSelectedRoad(null);
+    setNotice(null);
+  }
+
+  return (
+    <div className="relative h-[550px] w-full">
+      <div ref={containerRef} className="h-full w-full" />
+
+      {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
+      <div
+        ref={circleRef}
+        className={`pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed ${zoneFixed ? "border-cyan-400/90" : "border-emerald-400/60"}`}
+        style={{ left: "50%", top: "50%", width: 350, height: 350 }}
+      />
+
+      <button
+        type="button"
+        onClick={() => toggleZoneRef.current()}
+        className={`absolute right-16 top-4 z-20 rounded-lg border px-3 py-2 text-sm font-semibold text-white shadow-lg ${zoneFixed ? "border-cyan-400 bg-cyan-900/95 hover:bg-cyan-800" : "border-slate-600 bg-slate-950/95 hover:bg-slate-800"}`}
+      >
+        {zoneFixed ? "Explorar otra zona" : "Fijar zona"}
+      </button>
+
+      <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-xl border border-slate-700 bg-slate-950/90 px-4 py-3 text-white shadow-xl">
+        <p className="text-sm font-semibold">NEXUS · Chihuahua</p>
+        <p className="mt-1 text-xs text-slate-400">
+          {loading ? "Consultando calles..." : `${roadCount} segmentos dentro del círculo`}
+        </p>
+        <p className="mt-1 text-[11px] text-emerald-400">Red maestra local</p>
+        {zoneFixed && (
+          <p className="mt-1 text-[11px] text-cyan-300">Zona fijada · puedes hacer zoom</p>
+        )}
+        {zoomMessage && (
+          <p className="mt-1 text-[11px] text-amber-300">Acércate para ver el detalle vial</p>
+        )}
+      </div>
+
+      {selectedRoad && (
+        <div className="absolute bottom-4 left-4 z-20 w-80 max-w-[calc(100%-2rem)] rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-white shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs text-slate-400">Inspector vial</p>
+              <h3 className="mt-1 font-semibold">{selectedRoad.name || "Sin nombre"}</h3>
+            </div>
+            <button type="button" onClick={clearSelection} className="text-slate-400 hover:text-white" aria-label="Cerrar inspector">✕</button>
+          </div>
+          <p className="mt-3 break-all font-mono text-[11px] text-cyan-400">{selectedRoad.segment_id}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+            <div><p className="text-xs text-slate-400">Longitud</p><p>{selectedRoad.length_m} m</p></div>
+            <div><p className="text-xs text-slate-400">Estado actual</p><p className="capitalize">{selectedRoad.status}</p></div>
+          </div>
+          <div className="mt-4 space-y-2">
+            <p className="text-xs text-slate-400">Cambiar estado (simulado)</p>
+            <div className="grid grid-cols-3 gap-2">
+              {STATUS_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void changeRoadStatus(option.value)}
+                  className={`rounded-lg border px-2 py-2 text-[11px] transition disabled:opacity-50 ${selectedRoad.status === option.value ? "border-cyan-400 bg-slate-700" : "border-slate-700 bg-slate-900 hover:bg-slate-800"}`}
+                >
+                  <span className="mx-auto mb-1 block h-2 w-2 rounded-full" style={{ backgroundColor: option.color }} />
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {saving && <p className="mt-3 text-xs text-slate-400">Guardando estado...</p>}
+          {notice && <p className="mt-3 text-xs text-emerald-400">{notice}</p>}
+        </div>
+      )}
+
+      {error && (
+        <div className="absolute bottom-4 right-4 z-20 max-w-sm rounded-lg border border-red-700 bg-red-950/95 p-3 text-xs text-red-200 shadow-xl">{error}</div>
+      )}
+    </div>
+  );
+}
