@@ -90,6 +90,7 @@ export default function EventForm({ location, segmentIds, reporterName, onCancel
       </label>
       <p className="text-[11px] text-slate-400">Lat {location.latitude.toFixed(6)} · Lon {location.longitude.toFixed(6)} · {segmentIds.length} tramo(s) vinculado(s)</p>
       {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+      <p className="text-[11px] text-slate-400">Demo colaborativa: máximo 3 reportes por navegador cada 15 minutos. Los reportes serán visibles para todos.</p>
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className="flex-1 rounded border border-slate-700 px-3 py-2 text-xs">Cancelar</button>
         <button type="submit" disabled={saving} className="flex-1 rounded bg-cyan-700 px-3 py-2 text-xs font-semibold hover:bg-cyan-600 disabled:opacity-50">

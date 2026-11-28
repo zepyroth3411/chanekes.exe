@@ -199,10 +199,17 @@ export function getUrbanEvents(signal?: AbortSignal): Promise<UrbanEvent[]> {
 }
 
 export function createUrbanEvent(event: UrbanEventCreate): Promise<UrbanEvent> {
-  return eventJson<UrbanEvent>("/api/events", {
+  let visitorId: string;
+  try {
+    visitorId = window.localStorage.getItem("nexus:visitor-id") || crypto.randomUUID();
+    window.localStorage.setItem("nexus:visitor-id", visitorId);
+  } catch {
+    visitorId = crypto.randomUUID();
+  }
+  return eventJson<UrbanEvent>("/api/events/public", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(event),
+    body: JSON.stringify({ ...event, visitor_id: visitorId }),
   });
 }
 

@@ -18,10 +18,15 @@ async function proxy(request: NextRequest, { params }: Context) {
     && path[0] === "events"
     && /^[0-9a-f-]{36}$/i.test(path[1])
     && path[2] === "impact";
+  const limitedPublicReport = request.method === "POST"
+    && path.length === 2
+    && path[0] === "events"
+    && path[1] === "public"
+    && process.env.NEXUS_PUBLIC_REPORTS === "true";
   const presenceHeartbeat = request.method === "POST"
     && path.length === 1
     && path[0] === "presence";
-  if (isWrite && !readOnlyImpact && !presenceHeartbeat && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
+  if (isWrite && !readOnlyImpact && !presenceHeartbeat && !limitedPublicReport && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
     return NextResponse.json(
       { detail: "Modo público de solo lectura: las simulaciones no pueden modificarse" },
       { status: 403 },
