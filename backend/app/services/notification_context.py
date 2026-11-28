@@ -2,6 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from collections import Counter
 from math import radians, sin, cos, asin, sqrt
+from app.services.event_lifecycle import lifecycle, text_signals, stamp
 
 LEVELS = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 CATEGORIES = {"accident", "flood", "roadwork", "protest", "fire", "weather", "other"}
@@ -12,12 +13,11 @@ def recent_events(events, now, minutes=15):
         raise ValueError("Invalid window")
     unique = {}
     for event in events:
-        stamp = datetime.fromisoformat(str(event["created_at"]).replace("Z", "+00:00"))
-        if stamp.utcoffset() is None:
-            raise ValueError("Event timestamp requires timezone")
-        if event["status"] == "active" and now - timedelta(minutes=minutes) <= stamp <= now:
+        life = lifecycle(event, now)
+        updated = stamp(life["updated_at"])
+        if event["status"] == "active" and life["timeline_valid"] and now - timedelta(minutes=minutes) <= updated <= now:
             unique[str(event["id"])] = event
-    return sorted(unique.values(), key=lambda e: (datetime.fromisoformat(str(e["created_at"]).replace("Z", "+00:00")), str(e["id"])), reverse=True)
+    return sorted(unique.values(), key=lambda e: (stamp(e.get("updated_at") or e["created_at"]), str(e["id"])), reverse=True)
 
 
 def distance(a, b):
@@ -28,7 +28,7 @@ def distance(a, b):
     return 12742000 * asin(sqrt(min(1, max(0, h))))
 
 
-def context(event, engine, spatial, recent=()):
+def context(event, engine, spatial, recent=(), now=None):
     category, severity, status = event["category"], event["severity"], event["status"]
     if category not in CATEGORIES or severity not in LEVELS or status not in ("active", "resolved"):
         raise ValueError("Invalid event classification")
@@ -62,5 +62,7 @@ def context(event, engine, spatial, recent=()):
             "unknown_segment_count": len(ids) - len(known),
             "structural_bridge_count": len(vulnerable),
             "road_types": dict(types), "related_event_ids": sorted(set(related)),
+            "lifecycle": lifecycle(event, now or datetime.now(timezone.utc)),
+            "text_signals": text_signals(event),
             "scope": "spatial_exposure_not_observed_closure",
             "persisted": False}
