@@ -47,6 +47,7 @@ class EventCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=3, max_length=150)
+    reporter_name: str | None = Field(default=None, min_length=2, max_length=40, pattern=r"^[^<>\\x00-\\x1f]+$")
     description: str | None = Field(default=None, max_length=2000)
     category: EventCategory
     severity: EventSeverity
