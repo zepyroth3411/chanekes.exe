@@ -105,3 +105,16 @@ frontend alcanzar el host del backend.
 - La conectividad externa del mapa base OpenFreeMap sigue siendo necesaria
   para mostrar sus mosaicos; el procesamiento vial del Core es local al
   servicio.
+
+## 6. Optional model runtime (integration branch)
+
+Create a third private service nexus-ollama from /ollama using the Dockerfile. One replica, start with 4 vCPU and 4 GB memory, mount a 5 GB volume at /root/.ollama. Check the image tag can be pulled before release. Keep the public domain unset. The startup script downloads qwen3:1.7b; check its ready log and /api/tags before probing.
+
+Core variables:
+
+    NEXUS_GENERATOR_URL=http://nexus-ollama.railway.internal:11434/api/generate
+    NEXUS_ENABLE_MODELS=false
+
+Set NEXUS_OPERATOR_TOKEN to a strong secret only on the private Core. Keep NEXUS_DECISION_URL unset for Hobby. From a private shell, use the operator Bearer token with GET /superintelligence/models and POST /superintelligence/models/probe. A successful probe verifies inference, not recommendation accuracy. Then set NEXUS_ENABLE_MODELS=true and test POST /events/{event_id}/evaluate with actual candidate IDs. Check report.source=qwen, model_execution.generator.status=success, decision_source=rules, and no state writes. Stop Ollama or remove its URL and confirm rules fallback. Keep the public proxy unchanged; no operator token in browser. Rollback: set NEXUS_ENABLE_MODELS=false. No automatic notification delivery.
+
+The model call may take 30 seconds in addition to graph calculation. Measure latency and memory on real Railway instances. The current Core listener may need dual-stack support depending on private network configuration. Do not deploy before CI and private smoke tests.
