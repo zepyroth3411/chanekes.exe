@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Literal, Annotated
 from functools import lru_cache
 import hashlib
+import os
 import json
 from time import monotonic
 from app.services.superintelligence import EvaluationBudgetExceeded
@@ -18,7 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.events import get_event
 from app.services.impact_adapter import collect_event_candidates
-from app.services.superintelligence import get_engine, suggest
+from app.services.superintelligence import get_engine
+from app.services.scenario_intelligence import coordinate
 
 Effect = Literal["unchanged", "reduced_capacity", "closed", "restore_access"]
 RoadStatus = Literal["normal", "congested", "blocked"]
@@ -103,7 +105,6 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         raise EventReviewRequired('Resolved event requires historical mode for new restrictions')
     engine = get_engine()
     analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor, deadline=monotonic()+5.0)
-    advice = suggest(analysis)
     address = normalized(event.location.address)
     context['address_candidate_ids'] = sorted({x['segment_id'] for x in analysis['results']
         if address and (name := normalized(x['road_context'].get('name'))) and name != 'sin nombre'
@@ -120,6 +121,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     if context['text_signals']['mentions'] or context['observation_text_mentions']:
         flags.append('unverified_text_requires_review')
     context['review_flags'] = flags
+    coordinated = coordinate(analysis, context, use_models=os.getenv('NEXUS_ENABLE_MODELS', '').lower() == 'true')
     output = {
         "contract_version": "1.0",
         "event_id": str(event_id),
@@ -134,16 +136,19 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         ],
         "selection": [c.model_dump() for c in request.changes],
         "analysis": analysis,
-        "recommendations": [{**x, "decision_source": "rules", "requires_review": True} for x in advice["recommendations"]],
-        "decision_source": "rules",
+        "recommendations": coordinated["recommendations"],
+        "decision_source": coordinated["decision_source"],
+        "policy_version": coordinated["policy_version"],
+        "report": coordinated["report"],
+        "notification": coordinated["notification"],
         "status": "completed",
         "event_context": context,
         "event_revision": event.updated_at.isoformat(),
         "graph_revision": graph_revision(),
         "requires_review": True,
-        "model_execution": {"decision": {"status": "not_requested"}, "generator": {"status": "not_requested"}},
+        "model_execution": coordinated["model_execution"],
         "metrics": {"evaluated_directions": len(analysis["results"]), "lost_connections": sum(x["lost_connection"] for x in analysis["results"]), "recovered_connections": sum(x["recovered_connection"] for x in analysis["results"])},
-        "model_inference_verified": False,
+        "model_inference_verified": coordinated["model_inference_verified"],
         "limitations": [
             "No se mide flujo vehicular, velocidad, demora en minutos ni rutas en tiempo real.",
             "Se comparan rutas dirigidas únicamente para extremos de los segmentos seleccionados.",
