@@ -31,7 +31,7 @@ def compare(reference, candidate):
     changed, inconsistent = 0, 0
     for key, a in left.items():
         b = right[key]
-        if any(a.get(k) != b.get(k) for k in ("changes", "seed", "baseline", "suite")):
+        if any(a.get(k) != b.get(k) for k in ("changes", "seed", "baseline", "suite", "stored")):
             raise ValueError("Scenario mismatch")
         inconsistent += a["analysis"] != b["analysis"]
         def actions(row):
