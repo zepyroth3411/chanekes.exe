@@ -1,4 +1,4 @@
-# NEXUS — SuperInteligence: contrato v0.1
+# NEXUS — SuperInteligence: contrato v0.4
 
 ## Setup
 El router ya está registrado en el backend. No se requieren dependencias nuevas respecto al ZIP original; se requiere Pydantic 2. Para pruebas: `python -m pip install pytest`.
@@ -19,7 +19,9 @@ Base HTTP: http://localhost:8000. Swagger: /docs. Se conserva el CORS existente.
 | GET | `/superintelligence/health` | Ninguno | Estado del grafo y de los modelos |
 | POST | `/superintelligence/analyze` | Un cambio | Resultados por dirección del tramo |
 | POST | `/superintelligence/simulate` | Lista de cambios | Resultados de cambios simultáneos |
-| POST | `/superintelligence/recommend` | Igual a simulate | Análisis y recomendaciones por reglas |
+| POST | `/superintelligence/recommend` | Igual a simulate | Análisis, recomendaciones y reporte |
+
+| GET | `/superintelligence/models` | Ninguno | Configuración e inventario de modelos |
 
 ### Health
 
@@ -58,7 +60,7 @@ Base HTTP: http://localhost:8000. Swagger: /docs. Se conserva el CORS existente.
 
 ### Respuesta de recommend
 
-Objeto con `analysis` (misma respuesta anterior), `mode: "rules"`, `model: null`, `recommendations` (lista de objetos con `segment_id`, `origin_node`, `target_node`, `action`, `note`). Acciones: review_access, review_detour, monitor. Aún no se cargan Laya ni Qwen.
+Objeto con `analysis` (misma respuesta anterior), `mode: "rules"`, `model: null`, `recommendations` (lista de objetos con `segment_id`, `origin_node`, `target_node`, `action`, `note`). Acciones: review_access, review_detour, monitor. `mode` puede ser `rules` o `hybrid`; `model` es null o `laya:multilingual`. Cada recomendación puede incluir `decision_source` (`rules` o `laya`) y `model_score` (0–1, puntuación sin calibrar). El objeto `report` siempre incluye `summary`, `source` (`rules` o `qwen`), `model` (null o `qwen3:1.7b`), `requires_review` (boolean). El frontend debe mostrar el texto como contenido, no ejecutarlo ni reemplazar las métricas.
 
 ### Errores
 
@@ -70,4 +72,18 @@ Seleccionar tramo, enviar analyze o simulate, resaltar `results[].after.segment_
 
 ### Límites
 
-Se calcula una ruta de costo mínimo por par dirigido; no se calcula flujo vehicular, tiempo real, capacidad, demanda ni impacto global. No hay predicción de tráfico ni restricciones de giro adicionales al grafo. La primera solicitud carga la red; limitar solicitudes concurrentes y tamaño de escenarios en la demo. Los modelos quedan para el siguiente incremento. El nombre del archivo de entrada existente y palabras reservadas de Python deben revisarse con las reglas exactas del evento.
+Se calcula una ruta de costo mínimo por par dirigido; no se calcula flujo vehicular, tiempo real, capacidad, demanda ni impacto global. No hay predicción de tráfico ni restricciones de giro adicionales al grafo. La primera solicitud carga la red; limitar solicitudes concurrentes y tamaño de escenarios en la demo. La inferencia real de los modelos queda pendiente de validación. El nombre del archivo de entrada existente y palabras reservadas de Python deben revisarse con las reglas exactas del evento.
+
+## Estado y configuración de modelos
+
+GET /superintelligence/models no ejecuta inferencia y no requiere el grafo. Ejemplo sin servicios configurados:
+
+```json
+{"decision":{"model":"laya:multilingual","status":"not_configured","inference_verified":false},"generator":{"model":"qwen3:1.7b","status":"not_configured","inference_verified":false},"fallback":"rules"}
+```
+
+Decision: not_configured o configured_unverified. Generator: not_configured, unreachable, installed, not_installed. installed indica presencia en el inventario de Ollama, no prueba de inferencia. inference_verified permanece false porque esta consulta no ejecuta modelos. La disponibilidad efectiva en una solicitud se observa mediante report.source y decision_source. El inventario usa /api/tags en el mismo host del generador, con timeout de 2 s. No se devuelven direcciones internas.
+
+Variables opcionales del servidor: NEXUS_GENERATOR_URL (http://localhost:11434/api/generate) y NEXUS_DECISION_URL (servicio compatible con el adaptador Laya, pendiente de validar). Si no se configuran, se utilizan reglas. El campo recommendation_mode de health conserva el valor rules como respaldo predeterminado; no indica el origen de una respuesta concreta.
+
+Para el frontend, permitir hasta 45 s de espera en recommend como margen orientativo, cancelar solicitudes obsoletas y mostrar estado de carga. Los límites HTTP internos son 5 s para decisión y 30 s para generación, no un plazo total garantizado. Los demás endpoints no ejecutan modelos.
