@@ -3,8 +3,13 @@ from collections import defaultdict
 from functools import lru_cache
 from heapq import heappop, heappush
 from math import isfinite
+from typing import Literal, Mapping, Any
 from app.services.roads import load_master_network, read_road_statuses
 from app.services.topology import RoadContext
+
+
+RoadStatus = Literal['normal', 'congested', 'blocked']
+VALID_STATES = frozenset(('normal', 'congested', 'blocked'))
 
 
 class UnknownSegment(ValueError):
@@ -46,7 +51,7 @@ class RoadEngine:
                         'segment_ids': [e[2] for e in edges],
                         'distance_m': round(sum(e[3] for e in edges), 2),
                         'weighted_cost': round(cost, 2)}
-            for edge in self.links[u]:
+            for edge in self.links.get(u, ()):
                 _, v, sid, length = edge
                 state = states.get(sid, 'normal')
                 if state == 'blocked':
@@ -57,6 +62,25 @@ class RoadEngine:
                     previous[v] = edge
                     heappush(queue, (new_cost, v))
         return None
+
+    def evaluate(self, changes: Mapping[str, RoadStatus],
+                 baseline: Mapping[str, RoadStatus], factor: float = 2.0) -> dict[str, Any]:
+        """Pure scenario evaluation against explicit states; omitted roads are normal."""
+        if not 1 <= len(changes) <= 10:
+            raise ValueError('Expected 1 to 10 distinct segment changes')
+        if isinstance(factor, bool) or not isfinite(factor) or not 1 <= factor <= 10:
+            raise ValueError('Invalid congestion factor')
+        for mapping in (changes, baseline):
+            for sid, state in mapping.items():
+                if sid not in self.segments:
+                    raise UnknownSegment(sid)
+                if state not in VALID_STATES:
+                    raise ValueError('Invalid road state')
+        explicit = dict(sorted(baseline.items()))
+        result = self.simulate(dict(sorted(changes.items())), factor,
+                               {sid: {'status': state} for sid, state in explicit.items()})
+        return {**result, 'baseline': 'explicit_states',
+                'baseline_states': explicit, 'metric_type': 'weighted_distance_cost'}
 
     def simulate(self, changes, factor, stored):
         for sid in changes:
