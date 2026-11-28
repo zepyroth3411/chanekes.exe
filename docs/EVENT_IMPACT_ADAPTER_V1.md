@@ -95,3 +95,7 @@ El motor experimental usa `normal | congested | blocked`. En este adaptador son 
 El equipo Intelligence todavía está adaptando su rama a `main`. No debemos asumir que sus modelos están operativos, que calculan tiempos de viaje, ni que la intersección espacial significa cierre de circulación. Esta PR entrega los **candidatos y los tres tipos de hipótesis** para que su motor los pueda consumir en cuanto se acuerde la firma.
 
 **Nota operativa:** el `GET` usa la red vial cacheada y el índice espacial, cuyo primer acceso puede consumir CPU y memoria; introducir cuotas/caché y medidas de latencia antes de exponer a grandes audiencias o ejecutar muchas evaluaciones concurrentes.
+
+## Ajustes de contrato
+
+El endpoint es interno, requiere token de operador y permanece bloqueado en el proxy publico. unchanged significa retain_baseline; restore_access es una restauracion hipotetica expresa. event_source conserva el origen del incidente y data_mode describe el escenario simulado. invalid_spatial_segment_ids informa discrepancias entre dataset e indice. El indice de IDs se construye bajo exclusion mutua.

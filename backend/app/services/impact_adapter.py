@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from uuid import UUID
 from functools import lru_cache
+from threading import Lock
 
 from app.schemas.impact_adapter import EventImpactPreparation, ScenarioTemplate, SegmentCandidate
 from app.services.events import get_event
@@ -24,8 +25,16 @@ TEMPLATES = [
 ]
 
 
-@lru_cache(maxsize=1)
+_SEGMENT_LOCK = Lock()
+
+
 def graph_segment_ids():
+    with _SEGMENT_LOCK:
+        return _cached_segment_ids()
+
+
+@lru_cache(maxsize=1)
+def _cached_segment_ids():
     _, graph = load_master_network()
     return frozenset(str(edge["segment_id"]) for edge in graph["edges"])
 
@@ -66,6 +75,8 @@ def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> E
         candidates=candidates,
         has_more=(offset + limit < len(valid_ids)),
         invalid_manual_segment_ids=invalid_manual,
+        invalid_spatial_segment_ids=sorted(spatial_ids - graph_segment_ids()),
+        event_source=event.source,
         scenario_templates=TEMPLATES,
         assumptions=[
             "Cada candidato es un segmento que intersecta el radio o fue asociado manualmente.",

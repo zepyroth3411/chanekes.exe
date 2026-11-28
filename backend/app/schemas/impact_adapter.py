@@ -30,6 +30,8 @@ class EventImpactPreparation(BaseModel):
     candidates: list[SegmentCandidate]
     has_more: bool
     invalid_manual_segment_ids: list[str]
+    invalid_spatial_segment_ids: list[str] = Field(default_factory=list)
+    event_source: Literal['manual', 'simulation', 'external']
     max_model_segments: int = 10
     selected_changes: list[dict[str, str]] = Field(default_factory=list)
     scenario_templates: list[ScenarioTemplate]
