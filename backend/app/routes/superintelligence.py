@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.services.superintelligence import get_engine, run_scenario, suggest, UnknownSegment
 
 from app.services.decision import configured, enrich
+from app.services.generator import configured as generator_configured, report
 
 router = APIRouter(prefix='/superintelligence', tags=['SuperInteligence'])
 
@@ -45,7 +46,7 @@ def health():
     except (OSError, ValueError) as exc:
         raise HTTPException(503, detail='Road network unavailable') from exc
     return {'status': 'ok', 'nodes': len(engine.nodes), 'segments': len(engine.segments),
-            'decision_model': 'configured_unverified' if configured() else 'not_configured', 'generator_model': 'not_configured',
+            'decision_model': 'configured_unverified' if configured() else 'not_configured', 'generator_model': 'configured_unverified' if generator_configured() else 'not_configured',
             'recommendation_mode': 'rules'}
 
 
@@ -62,4 +63,5 @@ def simulate(request: ScenarioRequest):
 @router.post('/recommend')
 def recommend(request: ScenarioRequest):
     result = execute({c.segment_id: c.status for c in request.changes}, request.congestion_factor)
-    return {'analysis': result, **enrich(result, suggest(result))}
+    decisions = enrich(result, suggest(result))
+    return {'analysis': result, **decisions, 'report': report(result, decisions)}
