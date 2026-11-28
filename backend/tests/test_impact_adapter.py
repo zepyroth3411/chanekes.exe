@@ -16,6 +16,9 @@ from app.services import events
 
 class ImpactAdapterTests(unittest.TestCase):
     def setUp(self):
+        from app.services.impact_adapter import graph_segment_ids
+        graph_segment_ids.cache_clear()
+        self.addCleanup(graph_segment_ids.cache_clear)
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
         self.patches = [
@@ -61,7 +64,7 @@ class ImpactAdapterTests(unittest.TestCase):
                          {"a": "manual", "b": "both", "c": "spatial"})
         self.assertEqual(body["selected_changes"], [])
         self.assertEqual({x["effect"] for x in body["scenario_templates"]},
-                         {"unchanged", "reduced_capacity", "closed"})
+                         {"unchanged", "reduced_capacity", "closed", "restore_access"})
         self.assertEqual((self.base / "events.json").read_bytes(), original)
 
     def test_more_than_ten_requires_explicit_selection_and_pagination(self):

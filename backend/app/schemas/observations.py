@@ -4,8 +4,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 from uuid import UUID, uuid4
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SimulatedSourceType(str, Enum):
@@ -43,6 +44,17 @@ class ObservationCreate(BaseModel):
 class EventObservation(ObservationCreate):
     observation_id: UUID = Field(default_factory=uuid4)
     event_id: UUID
-    data_mode: str = "simulation"
-    verification_status: str = "unverified"
+    data_mode: Literal["simulation"] = "simulation"
+    verification_status: Literal["unverified"] = "unverified"
     received_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_validator("received_at")
+    @classmethod
+    def received_timezone(cls, value):
+        return cls.require_timezone(value)
+
+    @model_validator(mode="after")
+    def chronological(self):
+        if self.observed_at > self.received_at:
+            raise ValueError("observed_at must not exceed received_at")
+        return self

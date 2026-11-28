@@ -52,6 +52,12 @@ def create_for_event(event_id: UUID, data: ObservationCreate) -> EventObservatio
     item = EventObservation(**data.model_dump(), event_id=event_id)
     with _OBSERVATIONS_LOCK:
         observations = _read()
+        for existing in observations:
+            if existing.event_id == event_id and all(
+                getattr(existing, key) == getattr(data, key)
+                for key in ObservationCreate.model_fields
+            ):
+                return existing
         observations.append(item)
         _save(observations)
     return item

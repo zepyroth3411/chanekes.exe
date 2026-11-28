@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from uuid import UUID
+from functools import lru_cache
 
 from app.schemas.impact_adapter import EventImpactPreparation, ScenarioTemplate, SegmentCandidate
 from app.services.events import get_event
@@ -10,7 +11,8 @@ from app.services.spatial_impact import get_affected_segment_ids
 
 
 TEMPLATES = [
-    ScenarioTemplate(effect="unchanged", model_status="normal",
+    ScenarioTemplate(effect="restore_access", model_status="normal", title="Restauracion hipotetica", assumption="Solo con seleccion expresa; no confirma reapertura fisica."),
+    ScenarioTemplate(effect="unchanged", model_status="retain_baseline",
                      title="Sin restricción hipotética",
                      assumption="No se aplica ningún cambio vial sobre el segmento seleccionado."),
     ScenarioTemplate(effect="reduced_capacity", model_status="congested",
@@ -22,14 +24,19 @@ TEMPLATES = [
 ]
 
 
+@lru_cache(maxsize=1)
+def graph_segment_ids():
+    _, graph = load_master_network()
+    return frozenset(str(edge["segment_id"]) for edge in graph["edges"])
+
+
 def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> EventImpactPreparation | None:
     event = get_event(event_id)
     if event is None:
         return None
 
     # The graph is cached by the existing Core and provides authoritative model IDs.
-    _, graph = load_master_network()
-    graph_segments = {str(edge["segment_id"]) for edge in graph["edges"]}
+    graph_segments = graph_segment_ids()
     manual_ids = set(event.location.segment_ids)
     spatial_ids = set(get_affected_segment_ids(
         event.location.latitude, event.location.longitude, event.impact_radius_m
