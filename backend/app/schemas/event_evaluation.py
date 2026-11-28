@@ -62,6 +62,24 @@ class ModelExecution(BaseModel):
     decision: ProviderExecution
     generator: ProviderExecution
 
+class AdvisoryReport(BaseModel):
+    summary: str
+    computed_summary: str
+    source: Literal["rules", "qwen"]
+    model: str | None = None
+    requires_review: bool
+    execution: ProviderExecution
+
+class NotificationDraft(BaseModel):
+    title: str
+    body: str
+    source: Literal["rules"]
+    review_priority: Literal["low", "medium", "high", "critical"]
+    actions: list[Literal["review_access", "review_detour", "monitor"]]
+    requires_review: Literal[True]
+    delivery_allowed: Literal[False]
+    kind: Literal["scenario_review"]
+
 class EventEvaluationResponse(BaseModel):
     contract_version: Literal["1.0"]
     event_id: str
@@ -72,11 +90,12 @@ class EventEvaluationResponse(BaseModel):
     assumptions: list[str]
     selection: list[HypotheticalChange]
     analysis: Analysis
+    rules: list[Recommendation]
     recommendations: list[Recommendation]
     decision_source: Literal["rules", "hybrid"]
     policy_version: str
-    report: dict[str, Any]
-    notification: dict[str, Any]
+    report: AdvisoryReport
+    notification: NotificationDraft
     status: Literal["completed"]
     event_context: dict[str, Any]
     event_revision: str
