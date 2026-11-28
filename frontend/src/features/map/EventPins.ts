@@ -3,6 +3,17 @@ import { getUrbanEvents, resolveUrbanEvent, type UrbanEvent } from "@/lib/api";
 
 interface CircleMetrics { cx: number; cy: number; radius: number }
 interface EventPin { marker: maplibregl.Marker; popup: maplibregl.Popup; event: UrbanEvent }
+export type EventSyncStatus = "connecting" | "connected" | "offline";
+export interface EventSyncState {
+  status: EventSyncStatus;
+  lastSuccessAt: number | null;
+}
+const POLL_INTERVAL_MS = 15_000;
+
+// Canonical snapshots prevent needless map redraws and keep UI positioning intact.
+function snapshot(events: UrbanEvent[]): string {
+  return JSON.stringify([...events].sort((a, b) => a.id.localeCompare(b.id)));
+}
 
 const COLORS: Record<string, string> = {
   accident: "#ef4444", flood: "#3b82f6", roadwork: "#f59e0b",
@@ -16,10 +27,27 @@ export function createEventPins(
   map: maplibregl.Map,
   getCircle: () => CircleMetrics,
   onEventsChanged: (events: UrbanEvent[]) => void,
+  onSyncState: (state: EventSyncState) => void,
 ) {
   const controller = new AbortController();
   const pins = new Map<string, EventPin>();
   let destroyed = false;
+  let polling = false;
+  let currentSnapshot: string | null = null;
+  let mutationEpoch = 0;
+  let lastSuccessAt: number | null = null;
+
+  function report(status: EventSyncStatus) {
+    if (!destroyed) onSyncState({ status, lastSuccessAt });
+  }
+
+  function removePin(id: string) {
+    const pin = pins.get(id);
+    if (!pin) return;
+    pin.popup.remove();
+    pin.marker.remove();
+    pins.delete(id);
+  }
 
   function notify() {
     if (destroyed) return;
@@ -42,9 +70,9 @@ export function createEventPins(
   function upsert(event: UrbanEvent) {
     const existing = pins.get(event.id);
     if (existing) {
-      existing.event = event;
-      if (event.status !== "active") existing.popup.remove();
-      return;
+      if (JSON.stringify(existing.event) === JSON.stringify(event)) return;
+      // Recreate modified pins so their coordinates, labels and actions stay current.
+      removePin(event.id);
     }
     const { latitude, longitude } = event.location;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
@@ -93,8 +121,10 @@ export function createEventPins(
       try {
         const resolved = await resolveUrbanEvent(event.id);
         if (destroyed) return;
+        mutationEpoch++;
         upsert(resolved);
         popup.remove();
+        currentSnapshot = snapshot([...pins.values()].map(pin => pin.event));
         notify();
         refresh();
       } catch (error) {
@@ -106,28 +136,61 @@ export function createEventPins(
     pins.set(event.id, { marker, popup, event });
   }
 
-  void getUrbanEvents(controller.signal)
-    .then(events => {
-      if (destroyed) return;
-      for (const event of events) upsert(event);
-      notify();
-      refresh();
-    })
-    .catch(error => {
-      if (!controller.signal.aborted) console.error("[NEXUS Events]", error);
-    });
+  async function syncEvents() {
+    if (destroyed || polling || document.visibilityState === "hidden") return;
+    polling = true;
+    const requestedAtEpoch = mutationEpoch;
+    try {
+      const events = await getUrbanEvents(controller.signal);
+      if (destroyed || requestedAtEpoch !== mutationEpoch) return;
+      const nextSnapshot = snapshot(events);
+      if (nextSnapshot !== currentSnapshot) {
+        const incomingIds = new Set(events.map(event => event.id));
+        for (const id of [...pins.keys()]) {
+          if (!incomingIds.has(id)) removePin(id);
+        }
+        for (const event of events) upsert(event);
+        currentSnapshot = nextSnapshot;
+        notify();
+        refresh();
+      }
+      lastSuccessAt = Date.now();
+      report("connected");
+    } catch (error) {
+      if (!destroyed && !controller.signal.aborted) {
+        console.error("[NEXUS Events] Error de sincronización:", error);
+        report("offline");
+      }
+    } finally {
+      polling = false;
+    }
+  }
+
+  function onVisible() {
+    if (document.visibilityState === "visible") void syncEvents();
+  }
+  document.addEventListener("visibilitychange", onVisible);
+  const interval = window.setInterval(() => void syncEvents(), POLL_INTERVAL_MS);
+  report("connecting");
+  void syncEvents();
 
   return {
     refresh,
     add(event: UrbanEvent) {
       if (destroyed) return;
+      mutationEpoch++;
       upsert(event);
+      currentSnapshot = snapshot([...pins.values()].map(pin => pin.event));
       notify();
       refresh();
+      // Reconcile after the local write reaches the shared Core.
+      void syncEvents();
     },
     destroy() {
       destroyed = true;
       controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       for (const pin of pins.values()) {
         pin.popup.remove();
         pin.marker.remove();

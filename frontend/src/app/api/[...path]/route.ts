@@ -12,7 +12,13 @@ async function proxy(request: NextRequest, { params }: Context) {
   }
 
   const isWrite = !["GET", "HEAD"].includes(request.method);
-  if (isWrite && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
+  // The legacy POST impact endpoint only computes affected segments; it never writes.
+  const readOnlyImpact = request.method === "POST"
+    && path.length === 3
+    && path[0] === "events"
+    && /^[0-9a-f-]{36}$/i.test(path[1])
+    && path[2] === "impact";
+  if (isWrite && !readOnlyImpact && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
     return NextResponse.json(
       { detail: "Modo público de solo lectura: las simulaciones no pueden modificarse" },
       { status: 403 },
