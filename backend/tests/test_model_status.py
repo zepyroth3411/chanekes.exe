@@ -1,5 +1,6 @@
 import io
 import json
+import pytest
 from fastapi.testclient import TestClient
 from app.services.model_status import generator_status
 from app.main import app
@@ -31,36 +32,59 @@ def test_offline():
     assert generator_status("http://localhost:11434/api/generate", opener)["status"] == "unreachable"
 
 
-def test_http(monkeypatch):
+@pytest.fixture
+def operator_client(monkeypatch):
+    monkeypatch.setenv("NEXUS_OPERATOR_TOKEN", "test-only")
+    return TestClient(app, headers={"Authorization": "Bearer test-only"})
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/superintelligence/models"),
+    ("POST", "/superintelligence/models/probe"),
+])
+def test_operator_required(monkeypatch, method, path):
+    client = TestClient(app)
+    monkeypatch.delenv("NEXUS_OPERATOR_TOKEN", raising=False)
+    assert client.request(method, path).status_code == 503
+    monkeypatch.setenv("NEXUS_OPERATOR_TOKEN", "test-only")
+    assert client.request(method, path).status_code == 401
+    assert client.request(method, path, headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_http(monkeypatch, operator_client):
     monkeypatch.delenv("NEXUS_GENERATOR_URL", raising=False)
     monkeypatch.delenv("NEXUS_DECISION_URL", raising=False)
-    response = TestClient(app).get("/superintelligence/models")
+    response = operator_client.get("/superintelligence/models")
     assert response.status_code == 200
     assert response.json()["decision"]["status"] == "not_configured"
     assert response.json()["generator"]["status"] == "not_configured"
     assert response.json()["fallback"] == "rules"
 
 
-def test_probe(monkeypatch):
+def test_probe(monkeypatch, operator_client):
     from app.services import decision, generator
     monkeypatch.setenv("NEXUS_DECISION_URL", "http://localhost:11435/api/decide")
     monkeypatch.setenv("NEXUS_GENERATOR_URL", "http://localhost:11434/api/generate")
     monkeypatch.setattr(decision, "choose", lambda *args: ("monitor", 0.9))
     monkeypatch.setattr(generator, "generate", lambda *args: "Escenario simulado.")
-    result = TestClient(app).post("/superintelligence/models/probe").json()
+    response = operator_client.post("/superintelligence/models/probe")
+    assert response.status_code == 200, response.text
+    result = response.json()
     assert result["decision"]["inference_verified"] is True
     assert result["generator"]["inference_verified"] is True
     assert result["persisted"] is False
 
 
-def test_probe_offline(monkeypatch):
+def test_probe_offline(monkeypatch, operator_client):
     from app.services import generator
     monkeypatch.delenv("NEXUS_DECISION_URL", raising=False)
     monkeypatch.setenv("NEXUS_GENERATOR_URL", "http://localhost:11434/api/generate")
     def broken(*args):
         raise OSError("offline")
     monkeypatch.setattr(generator, "generate", broken)
-    result = TestClient(app).post("/superintelligence/models/probe").json()
+    response = operator_client.post("/superintelligence/models/probe")
+    assert response.status_code == 200, response.text
+    result = response.json()
     assert result["decision"]["status"] == "not_configured"
     assert result["generator"]["status"] == "error"
     assert result["generator"]["inference_verified"] is False
