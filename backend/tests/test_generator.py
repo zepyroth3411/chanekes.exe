@@ -71,3 +71,16 @@ def test_reject_invalid_structure(monkeypatch):
         }).encode()))
         with pytest.raises(ValueError):
             generator.generate({}, "http://localhost:11434/api/generate")
+
+
+def test_truncated_response(monkeypatch):
+    import io
+    import json
+    from app.services import generator
+
+    monkeypatch.setenv("NEXUS_GENERATOR_URL", "http://localhost:11434/api/generate")
+    monkeypatch.setattr(generator, "urlopen", lambda *a, **k: io.BytesIO(json.dumps({
+        "done": True, "done_reason": "length", "model": generator.MODEL,
+        "response": '{"summary":"Escenario simulado."}'
+    }).encode()))
+    assert report(*sample())["source"] == "rules"
