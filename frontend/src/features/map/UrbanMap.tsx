@@ -154,7 +154,7 @@ function clipRoadToCircleAt(
   return result.length ? { type: "MultiLineString", coordinates: result } : null;
 }
 
-export default function UrbanMap() {
+export default function UrbanMap({ reporterName }: { reporterName: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const circleRef = useRef<HTMLDivElement>(null);
   const fixedZoneRef = useRef<FixedZone | null>(null);
@@ -571,6 +571,7 @@ export default function UrbanMap() {
           <EventForm
             location={eventLocation}
             segmentIds={eventSegmentIds}
+            reporterName={reporterName}
             onCancel={() => setEventLocation(null)}
             onCreated={created => {
               eventPinsRef.current?.add(created);

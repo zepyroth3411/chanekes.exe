@@ -159,6 +159,7 @@ export interface EventLocation {
 
 export interface UrbanEventCreate {
   title: string;
+  reporter_name?: string | null;
   description?: string | null;
   category: EventCategory;
   severity: EventSeverity;
@@ -214,4 +215,14 @@ export function calculateEventImpact(id: string, signal?: AbortSignal): Promise<
     `/api/events/${encodeURIComponent(id)}/impact`,
     { method: "POST", signal },
   );
+}
+
+export interface PresenceSummary { online: number; window_seconds: number }
+
+export async function heartbeatPresence(visitorId: string): Promise<PresenceSummary> {
+  return eventJson<PresenceSummary>("/api/presence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitor_id: visitorId }),
+  });
 }

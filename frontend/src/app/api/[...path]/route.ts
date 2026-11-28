@@ -7,7 +7,7 @@ type Context = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
-  if (!path?.length || !["roads", "events", "health"].includes(path[0])) {
+  if (!path?.length || !["roads", "events", "health", "presence"].includes(path[0])) {
     return NextResponse.json({ detail: "Ruta inexistente" }, { status: 404 });
   }
 
@@ -18,7 +18,10 @@ async function proxy(request: NextRequest, { params }: Context) {
     && path[0] === "events"
     && /^[0-9a-f-]{36}$/i.test(path[1])
     && path[2] === "impact";
-  if (isWrite && !readOnlyImpact && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
+  const presenceHeartbeat = request.method === "POST"
+    && path.length === 1
+    && path[0] === "presence";
+  if (isWrite && !readOnlyImpact && !presenceHeartbeat && process.env.NODE_ENV === "production" && process.env.NEXUS_DEMO_WRITES !== "true") {
     return NextResponse.json(
       { detail: "Modo público de solo lectura: las simulaciones no pueden modificarse" },
       { status: 403 },
