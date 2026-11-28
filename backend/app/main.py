@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.services.operator_body_limit import OperatorBodyLimit
 
 from app.routes.roads import router as roads_router
 from app.routes.events import router as events_router
@@ -13,6 +14,8 @@ app = FastAPI(
     description="Urban Intelligence Engine",
     version="0.5.7",
 )
+
+app.add_middleware(OperatorBodyLimit)
 
 app.add_middleware(
     CORSMiddleware,

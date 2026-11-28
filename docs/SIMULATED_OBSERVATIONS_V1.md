@@ -101,3 +101,7 @@ python -m unittest discover -s tests -v
 `test_observations.py` comprueba: cuatro fuentes sobre el mismo evento, compatibilidad con datos antiguos, persistencia, 404 sin evento, 422 por fuente desconocida, zona horaria obligatoria y rechazo de verificación autodeclarada.
 
 **Siguiente tarea App/Core:** añadir un panel visual de observaciones y adaptador de impacto a hipótesis. **Siguiente tarea Intelligence:** consumir este contrato por `event_id` y conservar intacto el Core actual.
+
+## Controles internos actualizados
+
+Ambos endpoints requieren Authorization: Bearer con el secreto NEXUS_OPERATOR_TOKEN del Core. Sin configuracion quedan deshabilitados (503); credencial incorrecta: 401. El proxy publico los bloquea siempre. GET admite limit 1–200 y offset >=0. POST limita el cuerpo a 64 KiB y rechaza fechas futuras. Reintentos con el mismo contenido retornan la observacion existente; no se garantiza idempotencia de solicitudes distintas. No guardar ni exponer el secreto en el frontend.

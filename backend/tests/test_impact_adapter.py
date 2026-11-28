@@ -16,9 +16,9 @@ from app.services import events
 
 class ImpactAdapterTests(unittest.TestCase):
     def setUp(self):
-        from app.services.impact_adapter import graph_segment_ids
-        graph_segment_ids.cache_clear()
-        self.addCleanup(graph_segment_ids.cache_clear)
+        from app.services.impact_adapter import _cached_segment_ids
+        _cached_segment_ids.cache_clear()
+        self.addCleanup(_cached_segment_ids.cache_clear)
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
         self.patches = [
@@ -63,6 +63,7 @@ class ImpactAdapterTests(unittest.TestCase):
         body = result.json()
         self.assertEqual(body["candidates_total"], 3)
         self.assertEqual(body["invalid_manual_segment_ids"], ["bad"])
+        self.assertEqual(body["invalid_spatial_segment_ids"], ["outside"])
         self.assertEqual({x["segment_id"]: x["association"] for x in body["candidates"]},
                          {"a": "manual", "b": "both", "c": "spatial"})
         self.assertEqual(body["selected_changes"], [])

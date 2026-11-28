@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from uuid import UUID
 from functools import lru_cache
+from threading import Lock
 
 from app.schemas.impact_adapter import EventImpactPreparation, ScenarioTemplate, SegmentCandidate
 from app.services.events import get_event
@@ -24,21 +25,16 @@ TEMPLATES = [
 ]
 
 
+_SEGMENT_LOCK = Lock()
 
-def collect_event_candidates(event):
-    """Full validated candidates set for internal consumers, without pagination or status writes."""
-    graph_segments = graph_segment_ids()
-    manual_ids = set(event.location.segment_ids)
-    spatial_ids = set(get_affected_segment_ids(
-        event.location.latitude, event.location.longitude, event.impact_radius_m
-    )) if event.impact_radius_m > 0 else set()
-    invalid_manual = sorted(manual_ids - graph_segments)
-    valid_ids = sorted((manual_ids | spatial_ids) & graph_segments)
-    return valid_ids, manual_ids, spatial_ids, invalid_manual
+
+def graph_segment_ids():
+    with _SEGMENT_LOCK:
+        return _cached_segment_ids()
 
 
 @lru_cache(maxsize=1)
-def graph_segment_ids():
+def _cached_segment_ids():
     _, graph = load_master_network()
     return frozenset(str(edge["segment_id"]) for edge in graph["edges"])
 
@@ -48,7 +44,14 @@ def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> E
     if event is None:
         return None
 
-    valid_ids, manual_ids, spatial_ids, invalid_manual = collect_event_candidates(event)
+    # The graph is cached by the existing Core and provides authoritative model IDs.
+    graph_segments = graph_segment_ids()
+    manual_ids = set(event.location.segment_ids)
+    spatial_ids = set(get_affected_segment_ids(
+        event.location.latitude, event.location.longitude, event.impact_radius_m
+    )) if event.impact_radius_m > 0 else set()
+    invalid_manual = sorted(manual_ids - graph_segments)
+    valid_ids = sorted((manual_ids | spatial_ids) & graph_segments)
 
     candidates = [
         SegmentCandidate(
@@ -72,6 +75,8 @@ def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> E
         candidates=candidates,
         has_more=(offset + limit < len(valid_ids)),
         invalid_manual_segment_ids=invalid_manual,
+        invalid_spatial_segment_ids=sorted(spatial_ids - graph_segment_ids()),
+        event_source=event.source,
         scenario_templates=TEMPLATES,
         assumptions=[
             "Cada candidato es un segmento que intersecta el radio o fue asociado manualmente.",
