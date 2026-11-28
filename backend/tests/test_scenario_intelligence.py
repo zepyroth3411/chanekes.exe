@@ -50,7 +50,7 @@ def test_shared_context_and_decisions(monkeypatch):
         assert facts["actions"]==["review_access"]
         assert facts["event_context"]["valid_observation_count"]==4
         assert "PRIVATE" not in str(facts) and "private-id" not in str(facts)
-        return "Escenario simulado: conviene revisar el acceso."
+        return {"focus":"medium_weighted_cost_increase"}
     result=coordinate(sample(),context(),use_models=True,chooser=choose,runner=run)
     assert result["decision_source"]=="hybrid"
     assert result["report"]["source"]=="qwen"
@@ -62,7 +62,7 @@ def test_shared_context_and_decisions(monkeypatch):
 def test_rejected_decisions(monkeypatch,action,score):
     enable(monkeypatch)
     result=coordinate(sample(),context(),use_models=True,chooser=lambda *a,**k:(action,score),
-                      runner=lambda *a:"Escenario simulado.")
+                      runner=lambda facts,*a:{"focus":next(iter(facts["focus_options"]))})
     assert result["recommendations"][0]["action"]=="review_detour"
     assert result["model_execution"]["decision"]["status"]=="fallback"
 
@@ -72,7 +72,7 @@ def test_rejected_decisions(monkeypatch,action,score):
 def test_policy_skips_provider(monkeypatch,ctx):
     enable(monkeypatch)
     def unexpected(*args,**kwargs): pytest.fail("Must skip")
-    result=coordinate(sample(),ctx,use_models=True,chooser=unexpected,runner=lambda *a:"Escenario simulado.")
+    result=coordinate(sample(),ctx,use_models=True,chooser=unexpected,runner=lambda facts,*a:{"focus":next(iter(facts["focus_options"]))})
     assert result["model_execution"]["decision"]["status"]=="skipped"
 
 def test_fallback_and_recovery(monkeypatch):
@@ -114,7 +114,7 @@ def test_osm_projection():
 def test_one_provider_unconfigured(monkeypatch):
     monkeypatch.delenv("NEXUS_DECISION_URL",raising=False)
     monkeypatch.setenv("NEXUS_GENERATOR_URL","http://localhost:11434/api/generate")
-    result=coordinate(sample(),context(),use_models=True,runner=lambda *a:"Escenario simulado.")
+    result=coordinate(sample(),context(),use_models=True,runner=lambda facts,*a:{"focus":next(iter(facts["focus_options"]))})
     assert result["model_execution"]["decision"]["status"]=="not_configured"
     assert result["model_execution"]["generator"]["status"]=="success"
     assert result["decision_source"]=="rules"
