@@ -7,6 +7,8 @@ from app.services.superintelligence import get_engine, run_scenario, suggest, Un
 from app.services.decision import configured, enrich
 from app.services.generator import configured as generator_configured, report
 
+from app.services.model_status import model_status
+
 router = APIRouter(prefix='/superintelligence', tags=['SuperInteligence'])
 
 
@@ -65,3 +67,8 @@ def recommend(request: ScenarioRequest):
     result = execute({c.segment_id: c.status for c in request.changes}, request.congestion_factor)
     decisions = enrich(result, suggest(result))
     return {'analysis': result, **decisions, 'report': report(result, decisions)}
+
+
+@router.get('/models')
+def models():
+    return model_status()
