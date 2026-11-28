@@ -40,6 +40,7 @@ class EventEvaluationRequest(BaseModel):
     changes: list[HypotheticalChange] = Field(min_length=1, max_length=10)
     baseline: dict[Annotated[str, Field(min_length=1, max_length=256)], RoadStatus] = Field(default_factory=dict, max_length=100)
     historical: bool = False
+    use_models: bool = False
     congestion_factor: float = Field(default=2, ge=1, le=10, allow_inf_nan=False)
 
     @model_validator(mode="after")
@@ -121,7 +122,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
     if context['text_signals']['mentions'] or context['observation_text_mentions']:
         flags.append('unverified_text_requires_review')
     context['review_flags'] = flags
-    coordinated = coordinate(analysis, context, use_models=os.getenv('NEXUS_ENABLE_MODELS', '').lower() == 'true')
+    coordinated = coordinate(analysis, context, use_models=request.use_models and os.getenv('NEXUS_ENABLE_MODELS', '').lower() == 'true')
     output = {
         "contract_version": "1.0",
         "event_id": str(event_id),
