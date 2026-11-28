@@ -1,0 +1,14 @@
+{
+  "osm_1589295725_1589295779_145512254": {
+    "status": "congested",
+    "is_simulated": true
+  },
+  "osm_1584229966_1584229978_144949317": {
+    "status": "congested",
+    "is_simulated": true
+  },
+  "osm_1589295682_1589295702_144949371": {
+    "status": "congested",
+    "is_simulated": true
+  }
+}
