@@ -93,6 +93,9 @@ export function createEventPins(
     const details = document.createElement("p");
     details.style.margin = "6px 0";
     details.textContent = `${event.category} · ${event.severity} · ${event.impact_radius_m ?? 0} m`;
+    const reporter = document.createElement("p");
+    reporter.style.cssText = "margin:6px 0;font-size:12px;font-weight:600;color:#0f766e";
+    reporter.textContent = `Reportado por: ${event.reporter_name || "Usuario anterior"}`;
     const description = document.createElement("p");
     description.textContent = event.description ?? "Sin descripción";
     const source = document.createElement("small");
@@ -103,7 +106,7 @@ export function createEventPins(
     button.style.cssText = "display:block;margin-top:12px;padding:7px 10px;border:0;border-radius:6px;color:white;background:#0f766e;cursor:pointer";
     const feedback = document.createElement("small");
     feedback.style.cssText = "display:block;margin-top:4px;color:#b91c1c";
-    content.append(title, details, description, source, button, feedback);
+    content.append(title, reporter, details, description, source, button, feedback);
 
     const popup = new maplibregl.Popup({ offset: 28, closeButton: true }).setDOMContent(content);
     const marker = new maplibregl.Marker({ element: el, anchor: "bottom" })

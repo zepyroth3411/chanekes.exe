@@ -9,6 +9,7 @@ import {
 interface Props {
   location: { latitude: number; longitude: number };
   segmentIds: string[];
+  reporterName: string;
   onCancel: () => void;
   onCreated: (event: UrbanEvent) => void;
 }
@@ -19,7 +20,7 @@ const CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "other", label: "Otro" },
 ];
 
-export default function EventForm({ location, segmentIds, onCancel, onCreated }: Props) {
+export default function EventForm({ location, segmentIds, reporterName, onCancel, onCreated }: Props) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<EventCategory>("accident");
@@ -35,7 +36,7 @@ export default function EventForm({ location, segmentIds, onCancel, onCreated }:
     setError(null);
     try {
       const created = await createUrbanEvent({
-        title: title.trim(), description: description.trim() || null,
+        title: title.trim(), reporter_name: reporterName.trim() || null, description: description.trim() || null,
         category, severity, source: "simulation",
         impact_radius_m: impactRadius,
         location: { ...location, address: null, segment_ids: segmentIds },
@@ -55,6 +56,7 @@ export default function EventForm({ location, segmentIds, onCancel, onCreated }:
           <h3 className="text-base font-semibold">Registrar incidente</h3></div>
         <button type="button" onClick={onCancel} className="text-slate-400 hover:text-white" aria-label="Cerrar">✕</button>
       </div>
+      <p className="text-[11px] text-cyan-300">Reportado por: {reporterName || "Anónimo"}</p>
       <label className="block text-xs">Título
         <input required minLength={3} maxLength={150} value={title} onChange={e => setTitle(e.target.value)}
           placeholder="Ej. Choque en Teófilo Borunda" className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2 text-sm" />

@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 
 import UrbanMap from "@/features/map/UrbanMap";
-import { getCoreHealth, getUrbanEvents } from "@/lib/api";
+import { getCoreHealth, getUrbanEvents, heartbeatPresence } from "@/lib/api";
 
 type ConnectionStatus = "checking" | "online" | "offline";
 
@@ -13,6 +13,51 @@ export default function Home() {
     useState<ConnectionStatus>("checking");
 
   const [counts, setCounts] = useState({ total: 0, active: 0, simulations: 0 });
+  const [online, setOnline] = useState<number | null>(null);
+  const [visitorName, setVisitorName] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  useEffect(() => {
+    try {
+      const name = window.localStorage.getItem("nexus:visitor-name");
+      if (name && name.trim().length >= 2) setVisitorName(name.trim());
+    } catch {
+      // Browsers with disabled local storage can still enter a temporary name.
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let visitorId: string;
+    try {
+      visitorId = window.localStorage.getItem("nexus:visitor-id") || crypto.randomUUID();
+      window.localStorage.setItem("nexus:visitor-id", visitorId);
+    } catch {
+      visitorId = crypto.randomUUID();
+    }
+
+    async function beat() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const result = await heartbeatPresence(visitorId);
+        if (active) setOnline(result.online);
+      } catch {
+        if (active) setOnline(null);
+      }
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === "visible") void beat();
+    }
+    void beat();
+    const interval = window.setInterval(() => void beat(), 20_000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
   const modules = [
     { name: "Eventos registrados", value: counts.total },
     { name: "Incidentes activos", value: counts.active },
@@ -87,6 +132,17 @@ export default function Home() {
 
   const currentStatus = statusConfig[coreStatus];
 
+  function saveVisitorName() {
+    const name = draftName.trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 40 || /[<>\x00-\x1f]/.test(name)) return;
+    try {
+      window.localStorage.setItem("nexus:visitor-name", name);
+    } catch {
+      // Keep this identity in memory when local storage is disabled.
+    }
+    setVisitorName(name);
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       {/* Encabezado */}
@@ -109,6 +165,9 @@ export default function Home() {
 
           <span className="text-sm text-slate-300">
             {currentStatus.label}
+          </span>
+          <span className="ml-2 border-l border-slate-700 pl-3 text-xs text-cyan-300">
+            {online === null ? "Conectados: —" : `Conectados: ${online}`}
           </span>
         </div>
       </header>
@@ -145,9 +204,29 @@ export default function Home() {
 
         {/* Visualización geográfica */}
         <div className="relative h-[550px] overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
-          <UrbanMap />
+          <UrbanMap reporterName={visitorName ?? ""} />
         </div>
       </section>
+      {visitorName === null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-5 backdrop-blur-sm">
+          <form onSubmit={event => { event.preventDefault(); saveVisitorName(); }}
+            className="w-full max-w-sm rounded-2xl border border-cyan-800 bg-slate-900 p-6 text-white shadow-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">NEXUS · Chihuahua</p>
+            <h2 className="mt-3 text-xl font-semibold">¿Cómo te llamas?</h2>
+            <p className="mt-2 text-sm text-slate-400">Usaremos este nombre para identificar los incidentes que reportes. No necesitas crear una cuenta.</p>
+            <label htmlFor="nexus-visitor-name" className="mt-5 block text-xs text-slate-300">Nombre o apodo</label>
+            <input id="nexus-visitor-name" autoFocus minLength={2} maxLength={40} required
+              value={draftName} onChange={event => setDraftName(event.target.value)}
+              placeholder="Ej. Brandon" autoComplete="nickname"
+              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm outline-none focus:border-cyan-400" />
+            <button type="submit" disabled={draftName.trim().length < 2}
+              className="mt-4 w-full rounded-lg bg-cyan-700 px-4 py-3 text-sm font-semibold hover:bg-cyan-600 disabled:opacity-50">
+              Entrar a NEXUS
+            </button>
+            <p className="mt-3 text-[11px] text-slate-500">El nombre aparecerá públicamente en tus reportes. No uses datos privados.</p>
+          </form>
+        </div>
+      )}
     </main>
   );
 }
