@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+# Caché externo y sectores regenerables
+cache/
+data/networks/local_sector_*/
+data/networks/sector_*/
+# Archivos temporales
+*.tmp
