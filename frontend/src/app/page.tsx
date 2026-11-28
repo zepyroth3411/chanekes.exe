@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 
 import UrbanMap from "@/features/map/UrbanMap";
-import { getCoreHealth } from "@/lib/api";
+import { getCoreHealth, getUrbanEvents } from "@/lib/api";
 
 type ConnectionStatus = "checking" | "online" | "offline";
 
@@ -12,10 +12,11 @@ export default function Home() {
   const [coreStatus, setCoreStatus] =
     useState<ConnectionStatus>("checking");
 
+  const [counts, setCounts] = useState({ total: 0, active: 0, simulations: 0 });
   const modules = [
-    { name: "Eventos registrados", value: "0" },
-    { name: "Incidentes activos", value: "0" },
-    { name: "Simulaciones", value: "0" },
+    { name: "Eventos registrados", value: counts.total },
+    { name: "Incidentes activos", value: counts.active },
+    { name: "Simulaciones", value: counts.simulations },
   ];
 
   // Comprobar periódicamente el estado de NEXUS Core
@@ -39,15 +40,33 @@ export default function Home() {
       }
     }
 
+    async function checkEvents() {
+      try {
+        const events = await getUrbanEvents();
+        if (!active) return;
+        setCounts({
+          total: events.length,
+          active: events.filter(event => event.status === "active").length,
+          simulations: events.filter(event => event.source === "simulation").length,
+        });
+      } catch (error) {
+        if (active) console.error("[NEXUS] No se pudieron cargar indicadores:", error);
+      }
+    }
+
     void checkCore();
+    void checkEvents();
 
     const interval = window.setInterval(() => {
       void checkCore();
+      void checkEvents();
     }, 15000);
+    window.addEventListener("nexus:events-changed", checkEvents);
 
     return () => {
       active = false;
       window.clearInterval(interval);
+      window.removeEventListener("nexus:events-changed", checkEvents);
     };
   }, []);
 
