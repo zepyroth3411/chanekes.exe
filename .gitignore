@@ -27,3 +27,8 @@ coverage/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local evaluation outputs
+/backend/evaluation/
+/backend/requirements-local.lock.txt
+.pytest_cache/
