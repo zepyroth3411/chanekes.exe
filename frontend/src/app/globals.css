@@ -24,3 +24,10 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Make map controls and popups usable within narrow phone viewports. */
+@media (max-width: 639px) {
+  .nexus-map .maplibregl-ctrl-top-right { display: none; }
+  .nexus-map .maplibregl-popup { max-width: min(280px, calc(100vw - 36px)) !important; }
+  .nexus-map .maplibregl-popup-content { max-height: 45svh; overflow-y: auto; }
+}
