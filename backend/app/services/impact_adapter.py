@@ -22,12 +22,9 @@ TEMPLATES = [
 ]
 
 
-def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> EventImpactPreparation | None:
-    event = get_event(event_id)
-    if event is None:
-        return None
 
-    # The graph is cached by the existing Core and provides authoritative model IDs.
+def collect_event_candidates(event):
+    """Full validated candidates set for internal consumers, without pagination or status writes."""
     _, graph = load_master_network()
     graph_segments = {str(edge["segment_id"]) for edge in graph["edges"]}
     manual_ids = set(event.location.segment_ids)
@@ -36,6 +33,15 @@ def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> E
     )) if event.impact_radius_m > 0 else set()
     invalid_manual = sorted(manual_ids - graph_segments)
     valid_ids = sorted((manual_ids | spatial_ids) & graph_segments)
+    return valid_ids, manual_ids, spatial_ids, invalid_manual
+
+
+def prepare_event_impact(event_id: UUID, limit: int = 100, offset: int = 0) -> EventImpactPreparation | None:
+    event = get_event(event_id)
+    if event is None:
+        return None
+
+    valid_ids, manual_ids, spatial_ids, invalid_manual = collect_event_candidates(event)
 
     candidates = [
         SegmentCandidate(

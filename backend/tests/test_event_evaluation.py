@@ -1,0 +1,108 @@
+"""Integrated event -> candidates -> pure road graph, with no writes or models."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import events
+from app.services.superintelligence import RoadEngine
+
+
+def tiny_graph():
+    return RoadEngine({
+        "nodes": [{"id": x} for x in "abc"],
+        "edges": [
+            {"u": "a", "v": "b", "segment_id": "x", "length_m": 10},
+            {"u": "a", "v": "c", "segment_id": "y", "length_m": 8},
+            {"u": "c", "v": "b", "segment_id": "z", "length_m": 8},
+        ],
+    })
+
+
+class EvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.patches = [
+            patch.object(events, "DATA_DIR", self.dir),
+            patch.object(events, "EVENTS_FILE", self.dir / "events.json"),
+        ]
+        for p in self.patches:
+            p.start()
+        self.client = TestClient(app)
+        event = self.client.post("/events", json={
+            "title": "Choque simulado", "category": "accident", "severity": "high",
+            "source": "simulation",
+            "location": {
+                "latitude": 28.633, "longitude": -106.075, "segment_ids": [],
+            },
+        })
+        self.assertEqual(event.status_code, 201, event.text)
+        self.id = event.json()["id"]
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
+
+    def payload(self, effect="closed"):
+        return {
+            "scenario_id": "demo-x",
+            "changes": [{"segment_id": "x", "effect": effect}],
+            "baseline": {},
+            "congestion_factor": 2,
+        }
+
+    def test_closed_segment_produces_detour_without_mutating_event(self):
+        original = (self.dir / "events.json").read_bytes()
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x", "y", "z"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            result = self.client.post(f"/events/{self.id}/evaluate", json=self.payload())
+        self.assertEqual(result.status_code, 200, result.text)
+        body = result.json()
+        self.assertEqual(body["event_id"], self.id)
+        self.assertEqual(body["analysis"]["results"][0]["after"]["segment_ids"], ["y", "z"])
+        self.assertEqual(body["metric_type"], "weighted_distance_cost")
+        self.assertEqual(body["decision_source"], "rules")
+        self.assertFalse(body["persisted"])
+        self.assertEqual((self.dir / "events.json").read_bytes(), original)
+
+    def test_unchanged_keeps_non_normal_baseline(self):
+        payload = {**self.payload("unchanged"), "baseline": {"x": "blocked"}}
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()):
+            result = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["analysis"]["results"][0]["new_status"], "blocked")
+
+    def test_scope_validation_and_missing(self):
+        with patch("app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])):
+            outside = self.client.post(f"/events/{self.id}/evaluate",
+                json={**self.payload(), "changes": [{"segment_id": "nope", "effect": "closed"}]})
+        self.assertEqual(outside.status_code, 422)
+        self.assertEqual(self.client.post(f"/events/{uuid4()}/evaluate",
+            json=self.payload()).status_code, 404)
+
+    def test_bad_request_validation(self):
+        self.assertEqual(self.client.post(f"/events/{self.id}/evaluate",
+            json={**self.payload(), "changes": []}).status_code, 422)
+        self.assertEqual(self.client.post(f"/events/{self.id}/evaluate",
+            json={**self.payload(), "congestion_factor": 11}).status_code, 422)
+        self.assertEqual(self.client.post(f"/events/{self.id}/evaluate",
+            json={**self.payload(), "changes": [
+                {"segment_id": "x", "effect": "closed"},
+                {"segment_id": "x", "effect": "closed"},
+            ]}).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

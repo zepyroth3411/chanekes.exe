@@ -1,0 +1,87 @@
+"""Integrated incident evaluation: explicit hypothetical changes over a read-only road graph."""
+from __future__ import annotations
+
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.services.events import get_event
+from app.services.impact_adapter import collect_event_candidates
+from app.services.superintelligence import get_engine, suggest
+
+Effect = Literal["unchanged", "reduced_capacity", "closed"]
+RoadStatus = Literal["normal", "congested", "blocked"]
+EFFECT_TO_STATUS = {"reduced_capacity": "congested", "closed": "blocked"}
+
+
+class HypotheticalChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    segment_id: str = Field(min_length=1, max_length=256)
+    effect: Effect
+
+
+class EventEvaluationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scenario_id: str = Field(min_length=1, max_length=80)
+    changes: list[HypotheticalChange] = Field(min_length=1, max_length=10)
+    baseline: dict[str, RoadStatus] = Field(default_factory=dict, max_length=100)
+    congestion_factor: float = Field(default=2, ge=1, le=10, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def unique_changes(self):
+        if len({c.segment_id for c in self.changes}) != len(self.changes):
+            raise ValueError("Los segmentos de un escenario deben ser únicos")
+        return self
+
+
+class EventOutsideScope(ValueError):
+    pass
+
+
+def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | None:
+    event = get_event(event_id)
+    if event is None:
+        return None
+
+    valid_ids, _, _, _ = collect_event_candidates(event)
+    allowed = set(valid_ids)
+    selected_ids = {c.segment_id for c in request.changes}
+    if not selected_ids.issubset(allowed):
+        raise EventOutsideScope("Un segmento seleccionado no pertenece al impacto del evento")
+    if not set(request.baseline).issubset(allowed):
+        raise EventOutsideScope("El baseline contiene segmentos ajenos al evento")
+
+    # "unchanged" means retain baseline, not forcibly mark the road normal.
+    selected_states = {
+        c.segment_id: (
+            request.baseline.get(c.segment_id, "normal") if c.effect == "unchanged"
+            else EFFECT_TO_STATUS[c.effect]
+        )
+        for c in request.changes
+    }
+    engine = get_engine()
+    analysis = engine.evaluate(selected_states, request.baseline, request.congestion_factor)
+    advice = suggest(analysis)
+    return {
+        "contract_version": "1.0",
+        "event_id": str(event_id),
+        "scenario_id": request.scenario_id,
+        "simulation": True,
+        "persisted": False,
+        "metric_type": "weighted_distance_cost",
+        "assumptions": [
+            "Los efectos fueron elegidos explícitamente; el radio no significa cierre real.",
+            "El baseline contiene solo estados declarados; los demás segmentos se consideran normales.",
+            "Capacidad reducida se aproxima como un multiplicador del costo por distancia.",
+        ],
+        "selection": [c.model_dump() for c in request.changes],
+        "analysis": analysis,
+        "recommendations": advice["recommendations"],
+        "decision_source": "rules",
+        "model_inference_verified": False,
+        "limitations": [
+            "No se mide flujo vehicular, velocidad, demora en minutos ni rutas en tiempo real.",
+            "Se comparan rutas dirigidas únicamente para extremos de los segmentos seleccionados.",
+        ],
+    }
