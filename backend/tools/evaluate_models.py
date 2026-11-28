@@ -21,10 +21,26 @@ def cases(engine, count, seed):
         yield changes
 
 
-def evaluate(engine, count, seed, use_models):
-    for index, changes in enumerate(cases(engine, count, seed)):
+def stress_cases(engine):
+    """Small controlled network-independent scenario suite."""
+    ids = sorted(engine.segments)
+    if not ids:
+        raise ValueError("Empty network")
+    first = ids[0]
+    second = ids[-1]
+    yield ({first: "congested"}, {}, "congestion")
+    yield ({first: "blocked"}, {}, "closure")
+    if first != second:
+        yield ({first: "blocked", second: "blocked"}, {}, "multiple_closures")
+    yield ({first: "normal"}, {first: {"status": "blocked"}}, "reopening")
+    yield ({first: "blocked"}, {first: {"status": "blocked"}}, "already_blocked")
+
+
+def evaluate(engine, count, seed, use_models, suite="random"):
+    scenarios = ((c, {}, None) for c in cases(engine, count, seed)) if suite == "random" else stress_cases(engine)
+    for index, (changes, stored, label) in enumerate(scenarios):
         start = perf_counter()
-        analysis = engine.simulate(changes, 2.0, {})
+        analysis = engine.simulate(changes, 2.0, stored)
         baseline = suggest(analysis)
         graph_seconds = perf_counter() - start
         start = perf_counter()
@@ -35,7 +51,8 @@ def evaluate(engine, count, seed, use_models):
         report_seconds = perf_counter() - start
         yield {
             "case": index, "changes": changes, "synthetic": True,
-            "baseline": "all_normal", "seed": seed,
+            "baseline": "synthetic_stored" if stored else "all_normal", "seed": seed,
+            **({"suite": label, "stored": stored} if label else {}),
             "analysis": analysis, "rules": baseline, "decisions": decisions,
             "report": output,
             "seconds": {"graph": graph_seconds, "decision": decision_seconds,
@@ -51,6 +68,7 @@ def run():
     parser.add_argument("--count", type=int, default=12)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--models", action="store_true")
+    parser.add_argument("--suite", choices=("random", "stress"), default="random")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not 1 <= args.count <= 300:
@@ -58,7 +76,7 @@ def run():
     engine = get_engine()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:
-        for row in evaluate(engine, args.count, args.seed, args.models):
+        for row in evaluate(engine, args.count, args.seed, args.models, args.suite):
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
             stream.flush()
             print("case", row["case"], row["seconds"], row["decisions"]["mode"],
