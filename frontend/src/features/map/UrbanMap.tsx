@@ -7,6 +7,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { createEventPins, type EventSyncState } from "./EventPins";
 import EventForm from "./EventForm";
 import { createImpactRadiusOverlay } from "./ImpactRadiusOverlay";
+import { createVehicleSimulation, type VehicleSettings, type VehicleStats } from "./VehicleSimulation";
 
 import { getRoadsInViewport, calculateEventImpact, type RoadStatus, type UrbanEvent } from "@/lib/api";
 
@@ -167,8 +168,13 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   const eventsRef = useRef<UrbanEvent[]>([]);
   const eventPinsRef = useRef<ReturnType<typeof createEventPins> | null>(null);
   const placingEventRef = useRef(false);
+  const vehiclesRef = useRef<ReturnType<typeof createVehicleSimulation> | null>(null);
+  const vehicleSettingsRef = useRef<VehicleSettings>({ running: false, count: 30, speed: 1 });
 
   const [zoneFixed, setZoneFixed] = useState(false);
+  const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
+  const [vehicleSettings, setVehicleSettings] = useState<VehicleSettings>({ running: false, count: 30, speed: 1 });
+  const [vehicleStats, setVehicleStats] = useState<VehicleStats>({ active: 0, available: 0 });
   const [loading, setLoading] = useState(true);
   const [roadCount, setRoadCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -187,6 +193,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
     let frame: number | null = null;
     let pins: ReturnType<typeof createEventPins> | null = null;
     let overlay: ReturnType<typeof createImpactRadiusOverlay> | null = null;
+    let vehicles: ReturnType<typeof createVehicleSimulation> | null = null;
     const impactCache = new Map<string, string[]>();
     const impactPending = new Set<string>();
     const impactAbort = new AbortController();
@@ -304,6 +311,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       setMetrics(old => old.active === active && old.affected === affected && old.fusions === fusions ? old : { active, affected, fusions });
       pins?.refresh();
       overlay?.refresh();
+      vehicles?.refresh();
     }
 
     function syncEventImpacts(events: UrbanEvent[]) {
@@ -353,6 +361,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         bounds.north - bounds.south > 0.25
       ) {
         roadsRef.current = EMPTY_COLLECTION;
+        vehicles?.setRoads([]);
         setZoomMessage(true);
         setLoading(false);
         renderCircle();
@@ -369,6 +378,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
           return;
         }
         roadsRef.current = response as unknown as RoadCollection;
+        vehicles?.setRoads(roadsRef.current.features);
         renderCircle();
 
         setLoading(false);
@@ -436,6 +446,13 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         },
       });
       overlay = createImpactRadiusOverlay(map, circleMetrics, ROADS_LAYER);
+      vehicles = createVehicleSimulation(map, coord => {
+        const p = map.project(coord);
+        const { cx, cy, radius } = circleMetrics();
+        return Math.hypot(p.x - cx, p.y - cy) <= Math.max(0, radius - 12);
+      }, setVehicleStats);
+      vehiclesRef.current = vehicles;
+      vehicles.setSettings(vehicleSettingsRef.current);
       pins = createEventPins(map, circleMetrics, syncEventImpacts, setSyncState);
       eventPinsRef.current = pins;
 
@@ -482,6 +499,8 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       impactAbort.abort();
       pins?.destroy();
       overlay?.destroy();
+      vehicles?.destroy();
+      vehiclesRef.current = null;
       eventPinsRef.current = null;
       requestIdRef.current += 1;
       toggleZoneRef.current = () => {};
@@ -490,6 +509,12 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       if (mapRef.current === map) mapRef.current = null;
     };
   }, []);
+
+  function updateVehicleSettings(next: VehicleSettings) {
+    vehicleSettingsRef.current = next;
+    setVehicleSettings(next);
+    vehiclesRef.current?.setSettings(next);
+  }
 
   return (
     <div className="nexus-map relative h-full w-full min-w-0">
@@ -501,6 +526,76 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         className={`pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed ${zoneFixed ? "border-cyan-400/90" : "border-emerald-400/60"}`}
         style={{ left: "50%", top: "50%", width: 350, height: 350 }}
       />
+
+      {/* Simulación local: no depende del modelo ni modifica eventos reales. */}
+      <div className="absolute right-3 top-[4.7rem] z-20 flex max-w-[min(280px,calc(100%-1.5rem))] flex-col items-end gap-2 sm:right-16 sm:top-32">
+        <button
+          type="button"
+          onClick={() => setVehiclePanelOpen(open => !open)}
+          aria-expanded={vehiclePanelOpen}
+          aria-controls="nexus-vehicle-controls"
+          className={`min-h-11 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg sm:min-h-0 sm:text-sm ${vehicleSettings.running
+            ? "border-cyan-400 bg-cyan-950/95 text-cyan-200"
+            : "border-slate-600 bg-slate-950/95 text-white"}`}
+        >
+          🚗 Vehículos {vehicleSettings.running ? "●" : "▸"}
+        </button>
+        {vehiclePanelOpen && (
+          <section id="nexus-vehicle-controls" aria-label="Simulación de vehículos" className="w-[min(270px,calc(100vw-1.5rem))] rounded-xl border border-cyan-900 bg-slate-950/95 p-3 text-white shadow-2xl">
+            <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">Tráfico simulado</p>
+            <p className="mt-1 text-[11px] text-slate-400">Solo en tu navegador · sin tráfico real</p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+              <span>Vehículos</span>
+              <span className="font-semibold tabular-nums">{vehicleSettings.count}</span>
+            </div>
+            <input
+              type="range" min="5" max="50" step="5"
+              aria-label="Cantidad de vehículos simulados"
+              value={vehicleSettings.count}
+              onChange={event => updateVehicleSettings({ ...vehicleSettings, count: Number(event.target.value) })}
+              className="mt-2 w-full accent-cyan-400"
+            />
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+              <span>Velocidad visual</span>
+              <select
+                aria-label="Velocidad de simulación"
+                value={vehicleSettings.speed}
+                onChange={event => updateVehicleSettings({ ...vehicleSettings, speed: Number(event.target.value) })}
+                className="rounded border border-slate-700 bg-slate-900 p-2 text-base sm:text-xs"
+              >
+                <option value={1}>×1</option>
+                <option value={2}>×2</option>
+                <option value={5}>×5</option>
+              </select>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">
+              {vehicleStats.available > 0
+                ? `${vehicleStats.active} vehículos · ${vehicleStats.available} recorridos viales disponibles`
+                : "Acércate al mapa para cargar calles"}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                disabled={vehicleStats.available === 0}
+                onClick={() => updateVehicleSettings({ ...vehicleSettings, running: !vehicleSettings.running })}
+                className="min-h-11 flex-1 rounded-lg bg-cyan-700 px-3 py-2 text-xs font-semibold hover:bg-cyan-600 disabled:opacity-40 sm:min-h-9"
+              >
+                {vehicleSettings.running ? "Pausar" : "Iniciar"}
+              </button>
+              <button
+                type="button"
+                onClick={() => vehiclesRef.current?.reset()}
+                className="min-h-11 rounded-lg border border-slate-600 px-3 py-2 text-xs hover:bg-slate-800 sm:min-h-9"
+              >
+                Reiniciar
+              </button>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-amber-200">
+              Prototipo: movimientos ficticios sobre geometrías viales. Todavía sin semáforos, congestión ni desvíos por incidentes.
+            </p>
+          </section>
+        )}
+      </div>
 
       {/* Controles táctiles: barra horizontal móvil, posiciones originales en escritorio. */}
       <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-end gap-2 sm:pointer-events-none sm:inset-x-auto sm:right-16 sm:top-4 sm:flex-col sm:items-end sm:gap-3">
