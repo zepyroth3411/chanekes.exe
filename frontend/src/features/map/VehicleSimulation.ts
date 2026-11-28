@@ -1,15 +1,25 @@
 import maplibregl, { type GeoJSONSource } from "maplibre-gl";
-import type { FeatureCollection, Point as GeoPoint, LineString, MultiLineString } from "geojson";
+import type { FeatureCollection, Point as GeoPoint } from "geojson";
 
 /**
- * Browser-only, synthetic car traffic over the current road viewport.
- * Directed geometry is used as exported; this is NOT a traffic model, nor
- * a shortest-path/vehicle-routing engine.
+ * Browser-only synthetic car movements over directed graph edges fetched
+ * from the Core. Each path respects graph u->v connectivity, but this is not
+ * a traffic-flow model or a shortest-path-to-destination algorithm.
  */
 type Coord = [number, number];
-export interface VehicleRoad {
-  properties: { segment_id: string };
-  geometry: LineString | MultiLineString;
+export interface DirectedVehicleEdge {
+  segment_id: string;
+  u: string;
+  v: string;
+  length_m: number;
+  coordinates: Coord[];
+  geometry_approximate: boolean;
+}
+export interface DirectedVehicleNetwork {
+  network_id: string;
+  scope: string;
+  edges: DirectedVehicleEdge[];
+  edge_count: number;
 }
 interface Edge {
   segmentId: string;
@@ -36,17 +46,6 @@ const MAX_COUNT = 50;
 const METERS_PER_SECOND = 9;
 const MIN_EDGE_METERS = 2;
 
-function key(p: Coord): string {
-  return p[0].toFixed(5) + ":" + p[1].toFixed(5);
-}
-function distance(a: Coord, b: Coord): number {
-  const rad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * rad;
-  const dLon = (b[0] - a[0]) * rad;
-  const q = Math.sin(dLat / 2) ** 2
-    + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
-  return 12742000 * Math.asin(Math.min(1, Math.sqrt(q)));
-}
 function position(edge: Edge, progress: number): { point: Coord; heading: number } {
   const d = Math.max(0, Math.min(progress, edge.total));
   let left = d;
@@ -65,32 +64,29 @@ function position(edge: Edge, progress: number): { point: Coord; heading: number
   }
   return { point: edge.coordinates[edge.coordinates.length - 1], heading: 0 };
 }
-function buildRoadNetwork(features: VehicleRoad[]) {
+function buildRoadNetwork(network: DirectedVehicleNetwork) {
   const edges: Edge[] = [];
   const outgoing = new Map<string, Edge[]>();
-  const seen = new Set<string>();
-  for (const feature of features) {
-    const sid = feature.properties.segment_id;
-    const lines = feature.geometry.type === "LineString"
-      ? [feature.geometry.coordinates] : feature.geometry.coordinates;
-    for (const raw of lines) {
-      const coords = raw.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))
-        .map(p => [p[0], p[1]] as Coord);
-      if (coords.length < 2) continue;
-      const unique = sid + ":" + key(coords[0]) + ":" + key(coords[coords.length - 1]);
-      if (seen.has(unique)) continue;
-      const lengths = coords.slice(1).map((p, i) => distance(coords[i], p));
-      const total = lengths.reduce((sum, len) => sum + len, 0);
-      if (!Number.isFinite(total) || total < MIN_EDGE_METERS) continue;
-      seen.add(unique);
-      const edge: Edge = { segmentId: sid, coordinates: coords, lengths, total,
-        endKey: key(coords[coords.length - 1]) };
-      edges.push(edge);
-      const origin = key(coords[0]);
-      const group = outgoing.get(origin) ?? [];
-      group.push(edge);
-      outgoing.set(origin, group);
-    }
+  for (const item of network.edges) {
+    if (!item.u || !item.v || !item.segment_id || item.coordinates.length < 2) continue;
+    const coords = item.coordinates.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (coords.length < 2) continue;
+    const lengths = coords.slice(1).map((point, i) => {
+      const a = coords[i], b = point;
+      const dy = (b[1] - a[1]) * 111195;
+      const dx = (b[0] - a[0]) * 111195 * Math.cos(a[1] * Math.PI / 180);
+      return Math.hypot(dx, dy);
+    });
+    const total = lengths.reduce((sum, length) => sum + length, 0);
+    if (!Number.isFinite(total) || total < MIN_EDGE_METERS) continue;
+    const edge: Edge = {
+      segmentId: item.segment_id, coordinates: coords, lengths, total,
+      endKey: item.v,
+    };
+    edges.push(edge);
+    const group = outgoing.get(item.u) ?? [];
+    group.push(edge);
+    outgoing.set(item.u, group);
   }
   return { edges, outgoing };
 }
@@ -134,7 +130,7 @@ export function createVehicleSimulation(
       "icon-ignore-placement": true,
     },
   });
-  let network = buildRoadNetwork([]);
+  let network = buildRoadNetwork({ network_id: "", scope: "", edges: [], edge_count: 0 });
   let cars: Car[] = [];
   let settings: VehicleSettings = { running: false, count: 30, speed: 1 };
   let frame = 0;
@@ -237,8 +233,8 @@ export function createVehicleSimulation(
   }
   frame = requestAnimationFrame(tick);
   return {
-    setRoads(features: VehicleRoad[]) {
-      network = buildRoadNetwork(features);
+    setNetwork(directed: DirectedVehicleNetwork) {
+      network = buildRoadNetwork(directed);
       seed = 34851;
       refill();
     },
