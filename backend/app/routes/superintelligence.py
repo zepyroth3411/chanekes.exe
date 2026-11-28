@@ -7,7 +7,7 @@ from app.services.superintelligence import get_engine, run_scenario, suggest, Un
 from app.services.decision import configured, enrich
 from app.services.generator import configured as generator_configured, report
 
-from app.services.model_status import model_status
+from app.services.model_status import model_status, probe_models
 
 router = APIRouter(prefix='/superintelligence', tags=['SuperInteligence'])
 
@@ -72,3 +72,8 @@ def recommend(request: ScenarioRequest):
 @router.get('/models')
 def models():
     return model_status()
+
+
+@router.post('/models/probe')
+def probe():
+    return probe_models()
