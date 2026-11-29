@@ -7,8 +7,12 @@ type Context = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: NextRequest, { params }: Context) {
   const { path } = await params;
-  if (!path?.length || !["roads", "events", "health", "presence"].includes(path[0])) {
+  if (!path?.length || !["roads", "events", "health", "presence", "published-scenarios"].includes(path[0])) {
     return NextResponse.json({ detail: "Ruta inexistente" }, { status: 404 });
+  }
+
+  if (path[0] === "published-scenarios" && (path.length !== 1 || !["GET","HEAD"].includes(request.method))) {
+    return NextResponse.json({ detail: "Ruta interna" }, { status: 403 });
   }
 
   if (path[0] === "events" && path.length >= 3 && ["observations", "scenario-candidates", "evaluate"].includes(path[2])) {

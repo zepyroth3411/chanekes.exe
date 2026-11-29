@@ -28,20 +28,25 @@ interface RoadProperties {
 
 type RoadGeometry = LineString | MultiLineString;
 type Scenario = {geometry:FeatureCollection<RoadGeometry,{kind:string;status:string;segment_id:string}> & {omitted:number};metrics:{evaluated_directions:number;lost_connections:number;recovered_connections:number};source:string;verified:boolean;paths?:string[][]};
-function readScenario(): Scenario | null {
-  const fragment=window.location.hash;
-  if(!fragment.startsWith("#scenario=")||fragment.length>65020)return null;
+type PublishedScenario = Scenario & {event_id:string;scenario_id:string;title:string;published_at:string;historical:boolean;priority:string;actions:string[]};
+function validateScenario(s:Scenario):Scenario|null {
   try {
-    const s=JSON.parse(decodeURIComponent(fragment.slice(10))) as Scenario;
     if(s.geometry?.type!=="FeatureCollection"||!Array.isArray(s.geometry.features)||s.geometry.features.length>120||!s.metrics)return null;
     if(![s.metrics.evaluated_directions,s.metrics.lost_connections,s.metrics.recovered_connections,s.geometry.omitted].every(x=>Number.isSafeInteger(x)&&x>=0))return null;
     if(s.paths!==undefined&&(!Array.isArray(s.paths)||s.paths.length>20||s.paths.some(p=>!Array.isArray(p)||p.length>120||p.some(id=>typeof id!=="string"||id.length>256))))return null;
     for(const f of s.geometry.features){
-      if(f.type!=="Feature"||!["selected","before","after"].includes(f.properties?.kind)||!["LineString","MultiLineString"].includes(f.geometry?.type))return null;
+      if(f.type!=="Feature"||!["selected","before","after"].includes(f.properties?.kind)||typeof f.properties.segment_id!=="string"||!["LineString","MultiLineString"].includes(f.geometry?.type))return null;
       const lines=f.geometry.type==="LineString"?[f.geometry.coordinates]:f.geometry.coordinates;
       if(!Array.isArray(lines)||!lines.length||lines.some(line=>!Array.isArray(line)||line.length<2||line.some(pt=>!Array.isArray(pt)||pt.length<2||!Number.isFinite(pt[0])||!Number.isFinite(pt[1])||Math.abs(pt[0])>180||Math.abs(pt[1])>90)))return null;
     }
     return s;
+  }catch{return null;}
+}
+function readScenario(): Scenario | null {
+  const fragment=window.location.hash;
+  if(!fragment.startsWith("#scenario=")||fragment.length>65020)return null;
+  try {
+    return validateScenario(JSON.parse(decodeURIComponent(fragment.slice(10))) as Scenario);
   }catch{return null;}
 }
 const SCENARIO_SOURCE="nexus-scenario-preview";
@@ -192,6 +197,11 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   const [scenario,setScenario]=useState<Scenario|null>(null);
   const clearScenarioRef=useRef<()=>void>(()=>{});
   const [scenarioRoutes,setScenarioRoutes]=useState(0);
+  const [published,setPublished]=useState<PublishedScenario[]>([]);
+  const [activePublication,setActivePublication]=useState<PublishedScenario|null>(null);
+  const [publicationOffline,setPublicationOffline]=useState(false);
+  const choosePublicationRef=useRef<(id:string)=>void>(()=>{});
+
   const [zoneFixed, setZoneFixed] = useState(false);
   const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
   const [vehicleSettings, setVehicleSettings] = useState<VehicleSettings>({ running: false, count: 30, speed: 1 });
@@ -445,8 +455,23 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       void loadCircle();
     };
 
+    let publications:PublishedScenario[]=[];
+    let chosen:string|null=null;
+    let hidden=false;
+    let lastPreview:string|null=null;
+    let publicationTimer:ReturnType<typeof setInterval>|undefined;
+    let publicationPending=false;
+    const publicationAbort=new AbortController();
     function applyScenario(){
-      const value=readScenario();
+      const local=readScenario();
+      const shared=local||hidden?null:(publications.find(x=>x.event_id===chosen)??publications[0]??null);
+      const value=local??shared;
+      const identity=local?window.location.hash:shared?shared.event_id+":"+shared.published_at:null;
+      const other=map.getSource("nexus-published-footprints") as GeoJSONSource|undefined;
+      other?.setData({type:"FeatureCollection",features:publications.filter(x=>x.event_id!==shared?.event_id).flatMap(x=>x.geometry.features.filter(f=>f.properties.kind==="selected").map(f=>({...f,properties:{...f.properties,event_id:x.event_id}})))});
+      if(identity===lastPreview)return;
+      lastPreview=identity;
+      setActivePublication(shared);
       setScenario(value);
       const source=map.getSource(SCENARIO_SOURCE) as GeoJSONSource|undefined;
       if(!source)return;
@@ -473,7 +498,24 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         if(!bounds.isEmpty())map.fitBounds(bounds,{padding:70,maxZoom:17,duration:600});
       }
     }
-    clearScenarioRef.current=()=>{window.history.replaceState(null,"",window.location.pathname+window.location.search);applyScenario();};
+    async function syncPublications(){
+      if(publicationPending||disposed)return;
+      publicationPending=true;
+      try{
+        const response=await fetch("/api/published-scenarios",{cache:"no-store",signal:publicationAbort.signal});
+        if(!response.ok)throw Error("Publicaciones no disponibles");
+        const data:unknown=await response.json();
+        if(!Array.isArray(data)||data.length>20)throw Error("Publicaciones inválidas");
+        if(disposed)return;
+        const next=data.filter((x):x is PublishedScenario=>!!validateScenario(x)&&typeof x.event_id==="string"&&typeof x.scenario_id==="string"&&typeof x.title==="string"&&typeof x.published_at==="string");
+        if(next[0]?.published_at!==publications[0]?.published_at){hidden=false;chosen=null;}
+        publications=next;
+        setPublished(next);setPublicationOffline(false);applyScenario();
+      }catch{if(!disposed)setPublicationOffline(true);}
+      finally{publicationPending=false;}
+    }
+    choosePublicationRef.current=(id)=>{chosen=id;hidden=false;window.history.replaceState(null,"",window.location.pathname+window.location.search);applyScenario();};
+    clearScenarioRef.current=()=>{hidden=true;window.history.replaceState(null,"",window.location.pathname+window.location.search);applyScenario();};
     window.addEventListener("hashchange",applyScenario);
     map.once("load", () => {
       if (disposed) return;
@@ -530,11 +572,16 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         map.getCanvas().style.cursor = "";
       });
 
+      map.addSource("nexus-published-footprints",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
+      map.addLayer({id:"nexus-published-footprints",type:"line",source:"nexus-published-footprints",paint:{"line-color":"#a78bfa","line-width":7,"line-opacity":0.7}});
+      map.on("click","nexus-published-footprints",e=>{const id=e.features?.[0]?.properties?.event_id;if(typeof id==="string")choosePublicationRef.current(id);});
       map.addSource(SCENARIO_SOURCE,{type:"geojson",data:{type:"FeatureCollection",features:[]}});
       map.addLayer({id:SCENARIO_SOURCE+"-before",type:"line",source:SCENARIO_SOURCE,filter:["==",["get","kind"],"before"],paint:{"line-color":"#22c55e","line-width":9}});
       map.addLayer({id:SCENARIO_SOURCE+"-after",type:"line",source:SCENARIO_SOURCE,filter:["==",["get","kind"],"after"],paint:{"line-color":"#f59e0b","line-width":5,"line-dasharray":[2,2]}});
       map.addLayer({id:SCENARIO_SOURCE+"-selected",type:"line",source:SCENARIO_SOURCE,filter:["==",["get","kind"],"selected"],paint:{"line-color":["match",["get","status"],"blocked","#ef4444","congested","#f97316","#38bdf8"],"line-width":7}});
       applyScenario();
+      void syncPublications();
+      publicationTimer=setInterval(()=>void syncPublications(),15000);
       void loadCircle();
     });
 
@@ -561,6 +608,9 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       requestIdRef.current += 1;
       toggleZoneRef.current = () => {};
       redrawRef.current = () => {};
+      publicationAbort.abort();
+      if(publicationTimer)clearInterval(publicationTimer);
+      choosePublicationRef.current=()=>{};
       window.removeEventListener("hashchange",applyScenario);
       clearScenarioRef.current=()=>{};
       map.remove();
@@ -577,15 +627,25 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   return (
     <div className="nexus-map relative h-full w-full min-w-0">
       <div ref={containerRef} className="h-full w-full" />
+      {(published.length>0||publicationOffline)&&<div className="absolute left-3 top-28 z-30 max-w-[min(230px,calc(100%-1.5rem))] rounded-lg border border-violet-500 bg-slate-950/95 p-2 text-xs text-white">
+        <p className="font-semibold text-violet-300">Simulaciones publicadas ({published.length})</p>
+        {publicationOffline&&<p className="text-amber-300">Sin sincronización; última vista disponible.</p>}
+        <select aria-label="Simulación publicada" className="mt-1 w-full rounded bg-slate-900 p-1" value={activePublication?.event_id??""} onChange={e=>{if(e.target.value)choosePublicationRef.current(e.target.value);}}>
+          <option value="">Selecciona una simulación</option>
+          {published.map(x=><option key={x.event_id} value={x.event_id}>{x.title}</option>)}
+        </select>
+        <p className="mt-1 text-violet-300">Morado: otros escenarios independientes.</p>
+      </div>}
       {scenario && <section className="absolute bottom-3 right-3 z-30 max-w-[min(340px,calc(100%-1.5rem))] rounded-xl border border-cyan-500 bg-slate-950/95 p-3 text-xs text-white shadow-xl">
         <div className="flex items-center justify-between gap-3"><strong className="text-cyan-300">SuperIntelligence · Escenario hipotético</strong><button type="button" onClick={()=>clearScenarioRef.current()} className="rounded border border-slate-500 px-2 py-1">Limpiar</button></div>
-        <p className="mt-2 text-amber-200">Vista local, no modifica calles ni representa tráfico real.</p>
+        <p className="mt-2 text-amber-200">{activePublication?"Simulación publicada por operador: "+activePublication.title+(activePublication.historical?" · histórica":""):"Vista local no verificada por el servidor"}. No modifica calles ni representa tráfico real.</p>
         <p className="mt-2"><span className="text-green-400">Verde: ruta original</span> · <span className="text-amber-400">Ámbar: ruta posterior</span> · <span className="text-red-400">Rojo: cierre</span> · <span className="text-orange-400">Naranja: capacidad reducida</span> · <span className="text-sky-400">Azul: otro efecto</span></p>
         <p className="mt-2">Sentidos: {scenario.metrics.evaluated_directions} · Pérdidas: {scenario.metrics.lost_connections} · Recuperaciones: {scenario.metrics.recovered_connections}</p>
         <p className="mt-2">{scenarioRoutes>0?(scenario.paths?"Recorridos completos animados: "+scenarioRoutes:"Movimiento ilustrativo por tramo: "+scenarioRoutes):"Sin recorrido posterior completo disponible para animar."}</p>
         <button type="button" disabled={!scenarioRoutes} onClick={()=>updateVehicleSettings({...vehicleSettings,running:!vehicleSettings.running})} className="mt-2 rounded bg-cyan-700 px-3 py-1 disabled:opacity-40">{vehicleSettings.running?"Pausar vehículos":"Animar vehículos"}</button>
-        <p className="mt-1">Enfoque: {scenario.source==="qwen"&&scenario.verified?"Qwen · inferencia verificada":"Reglas"}</p>
+        <p className="mt-1">Enfoque: {scenario.source==="qwen"&&scenario.verified?(activePublication?"Qwen · inferencia verificada":"Qwen · dato del enlace"):"Reglas"}</p>
         {scenario.geometry.omitted>0&&<p className="text-amber-300">Vista parcial: {scenario.geometry.omitted} geometrías omitidas.</p>}
+        {activePublication&&<p className="mt-1">Prioridad: {activePublication.priority} · {activePublication.actions.join(", ")}</p>}
         <a href="/operator" className="mt-2 inline-block text-cyan-300 underline">Volver a evaluación</a>
       </section>}
 

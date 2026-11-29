@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.services.event_evaluation import EventEvaluationRequest, EventOutsideScope, InsufficientData, EventReviewRequired, evaluate_event
 from app.schemas.event_evaluation import EventEvaluationResponse
+from app.services.scenario_publication import remember
 from app.services.superintelligence import UnknownSegment, EvaluationBudgetExceeded
 
 router = APIRouter(prefix="/events", tags=["Event Scenario Evaluation"], dependencies=[Depends(require_operator)])
@@ -50,4 +51,5 @@ async def evaluate_incident(event_id: UUID, request: EventEvaluationRequest):
         raise HTTPException(status_code=503, detail="No fue posible evaluar el escenario")
     if output is None:
         raise HTTPException(status_code=404, detail="El incidente no existe")
+    remember(output)
     return output
