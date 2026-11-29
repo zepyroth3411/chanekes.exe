@@ -3,7 +3,7 @@ import json
 import os
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import urlopen
-from app.services.decision import MODEL as DECISION_MODEL
+from app.services.decision import MODEL as DECISION_MODEL, experimental_enabled
 from app.services.generator import MODEL as GENERATOR_MODEL
 
 
@@ -31,7 +31,8 @@ def model_status():
     return {
         "decision": {
             "model": DECISION_MODEL,
-            "status": "configured_unverified" if os.getenv("NEXUS_DECISION_URL") else "not_configured",
+            "status": ("configured_unverified" if experimental_enabled() else "skipped") if os.getenv("NEXUS_DECISION_URL") else "not_configured",
+            "experimental_enabled": experimental_enabled(),
             "inference_verified": False,
         },
         "generator": generator_status(os.getenv("NEXUS_GENERATOR_URL")),
@@ -60,7 +61,9 @@ def probe_models():
         ):
             endpoint = os.getenv(env)
             result = {"model": model, "status": "not_configured", "inference_verified": False}
-            if endpoint and not slot.acquire(blocking=False):
+            if key == "decision" and endpoint and not experimental_enabled():
+                result.update(status="skipped", reason="experimental_disabled")
+            elif endpoint and not slot.acquire(blocking=False):
                 result.update(status='busy')
             elif endpoint:
                 start = monotonic()
