@@ -625,19 +625,79 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   }
 
   return (
-    <div className="nexus-map relative h-full w-full min-w-0">
-      <div ref={containerRef} className="h-full w-full" />
-      {(published.length>0||publicationOffline)&&<div className="absolute left-3 top-28 z-30 max-w-[min(230px,calc(100%-1.5rem))] rounded-lg border border-violet-500 bg-slate-950/95 p-2 text-xs text-white">
+    <div className="nexus-map flex h-full w-full min-w-0 flex-col gap-0 bg-slate-950 md:flex-row">
+      <div className="relative min-h-[260px] min-w-0 flex-1 overflow-hidden">
+      <div ref={containerRef} className="absolute inset-0" />
+      {/* The map overlays stay inside the geographic canvas, with controls outside it. */}
+            {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
+      <div
+        ref={circleRef}
+        className={`pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed ${zoneFixed ? "border-cyan-400/90" : "border-emerald-400/60"}`}
+        style={{ left: "50%", top: "50%", width: 350, height: 350 }}
+      />
+
+
+      {eventLocation && (
+        <div className="absolute inset-0 z-40 flex items-end bg-slate-950/65 backdrop-blur-[2px] sm:inset-auto sm:bottom-4 sm:right-4 sm:block sm:max-h-[calc(100%-5rem)] sm:w-[min(420px,calc(100%-2rem))] sm:overflow-y-auto sm:rounded-xl sm:bg-transparent sm:shadow-2xl sm:backdrop-blur-none">
+          <EventForm
+            location={eventLocation}
+            segmentIds={eventSegmentIds}
+            reporterName={reporterName}
+            onCancel={() => setEventLocation(null)}
+            onCreated={created => {
+              eventPinsRef.current?.add(created);
+              setEventLocation(null);
+              placingEventRef.current = false;
+              setPlacingEvent(false);
+            }}
+          />
+        </div>
+      )}
+
+      {error && (
+        <div className="absolute inset-x-3 top-32 z-30 rounded-lg border border-red-700 bg-red-950/95 p-3 text-xs text-red-200 shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto sm:max-w-sm">{error}</div>
+      )}
+      </div>
+      <aside aria-label="Controles y resultados del mapa" className="min-h-0 min-w-0 max-h-[42%] overflow-y-auto overscroll-contain border-t border-slate-800 bg-slate-950 p-3 md:max-h-none md:w-[300px] md:shrink-0 md:border-l md:border-t-0 lg:w-[320px]">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Centro de operaciones</h3><a href="/operator" className="text-xs text-cyan-300 underline">Operador</a></div>
+                {/* Controles táctiles: barra horizontal móvil, posiciones originales en escritorio. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => toggleZoneRef.current()}
+          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold text-white shadow-lg sm:min-h-0  sm:text-sm ${zoneFixed
+            ? "border-cyan-400 bg-cyan-900/95 hover:bg-cyan-800"
+            : "border-slate-600 bg-slate-950/95 hover:bg-slate-800"}`}
+        >
+          {zoneFixed ? "Explorar zona" : "Fijar zona"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            placingEventRef.current = !placingEventRef.current;
+            setPlacingEvent(placingEventRef.current);
+            setError(null);
+          }}
+          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg sm:min-h-0  sm:text-sm ${placingEvent
+            ? "border-amber-400 bg-amber-700 text-white"
+            : "border-slate-600 bg-slate-950/95 text-white hover:bg-slate-800"}`}
+        >
+          {placingEvent ? "Cancelar ubicación" : "+ Registrar incidente"}
+        </button>
+      </div>
+
+                {(published.length>0||publicationOffline)&&<div className="min-w-0 rounded-lg border border-violet-500 bg-slate-950/95 p-2 text-xs text-white">
         <p className="font-semibold text-violet-300">Simulaciones publicadas ({published.length})</p>
         {publicationOffline&&<p className="text-amber-300">Sin sincronización; última vista disponible.</p>}
-        <select aria-label="Simulación publicada" className="mt-1 w-full rounded bg-slate-900 p-1" value={activePublication?.event_id??""} onChange={e=>{if(e.target.value)choosePublicationRef.current(e.target.value);}}>
+        <select aria-label="Simulación publicada" className="mt-2 w-full min-w-0 rounded bg-slate-900 p-2" value={activePublication?.event_id??""} onChange={e=>{if(e.target.value)choosePublicationRef.current(e.target.value);}}>
           <option value="">Selecciona una simulación</option>
           {published.map(x=><option key={x.event_id} value={x.event_id}>{x.title}</option>)}
         </select>
         <p className="mt-1 text-violet-300">Morado: otros escenarios independientes.</p>
       </div>}
-      {scenario && <section className="absolute bottom-3 right-3 z-30 max-w-[min(340px,calc(100%-1.5rem))] rounded-xl border border-cyan-500 bg-slate-950/95 p-3 text-xs text-white shadow-xl">
-        <div className="flex items-center justify-between gap-3"><strong className="text-cyan-300">SuperIntelligence · Escenario hipotético</strong><button type="button" onClick={()=>clearScenarioRef.current()} className="rounded border border-slate-500 px-2 py-1">Limpiar</button></div>
+      {scenario && <section className="min-w-0 rounded-xl border border-cyan-500 bg-slate-950/95 p-3 text-xs leading-relaxed text-white shadow-xl">
+        <div className="flex items-center justify-between gap-3"><strong className="text-cyan-300">SuperIntelligence · Escenario hipotético</strong><button type="button" onClick={()=>clearScenarioRef.current()} className="rounded border border-slate-500 px-2 py-1">Ocultar</button></div>
         <p className="mt-2 text-amber-200">{activePublication?"Simulación publicada por operador: "+activePublication.title+(activePublication.historical?" · histórica":""):"Vista local no verificada por el servidor"}. No modifica calles ni representa tráfico real.</p>
         <p className="mt-2"><span className="text-green-400">Verde: ruta original</span> · <span className="text-amber-400">Ámbar: ruta posterior</span> · <span className="text-red-400">Rojo: cierre</span> · <span className="text-orange-400">Naranja: capacidad reducida</span> · <span className="text-sky-400">Azul: otro efecto</span></p>
         <p className="mt-2">Sentidos: {scenario.metrics.evaluated_directions} · Pérdidas: {scenario.metrics.lost_connections} · Recuperaciones: {scenario.metrics.recovered_connections}</p>
@@ -645,19 +705,13 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         <button type="button" disabled={!scenarioRoutes} onClick={()=>updateVehicleSettings({...vehicleSettings,running:!vehicleSettings.running})} className="mt-2 rounded bg-cyan-700 px-3 py-1 disabled:opacity-40">{vehicleSettings.running?"Pausar vehículos":"Animar vehículos"}</button>
         <p className="mt-1">Enfoque: {scenario.source==="qwen"&&scenario.verified?(activePublication?"Qwen · inferencia verificada":"Qwen · dato del enlace"):"Reglas"}</p>
         {scenario.geometry.omitted>0&&<p className="text-amber-300">Vista parcial: {scenario.geometry.omitted} geometrías omitidas.</p>}
-        {activePublication&&<p className="mt-1">Prioridad: {activePublication.priority} · {activePublication.actions.join(", ")}</p>}
-        <a href="/operator" className="mt-2 inline-block text-cyan-300 underline">Volver a evaluación</a>
+        {activePublication&&<p className="mt-1">Prioridad: {({low:"Baja",medium:"Media",high:"Alta",critical:"Crítica"} as Record<string,string>)[activePublication.priority]??activePublication.priority} · {activePublication.actions.map(action=>({monitor:"Monitorear",review_detour:"Revisar desvío",review_access:"Revisar acceso"} as Record<string,string>)[action]??action).join(", ")}</p>}
+
       </section>}
 
-      {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
-      <div
-        ref={circleRef}
-        className={`pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed ${zoneFixed ? "border-cyan-400/90" : "border-emerald-400/60"}`}
-        style={{ left: "50%", top: "50%", width: 350, height: 350 }}
-      />
 
-      {/* Simulación local: no depende del modelo ni modifica eventos reales. */}
-      <div className="absolute right-3 top-[4.7rem] z-20 flex max-w-[min(280px,calc(100%-1.5rem))] flex-col items-end gap-2 sm:right-16 sm:top-32">
+                {/* Simulación local: no depende del modelo ni modifica eventos reales. */}
+      <div className="flex min-w-0 flex-col gap-2">
         <button
           type="button"
           onClick={() => setVehiclePanelOpen(open => !open)}
@@ -670,7 +724,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
           🚗 Vehículos {vehicleSettings.running ? "●" : "▸"}
         </button>
         {vehiclePanelOpen && (
-          <section id="nexus-vehicle-controls" aria-label="Simulación de vehículos" className="w-[min(270px,calc(100vw-1.5rem))] rounded-xl border border-cyan-900 bg-slate-950/95 p-3 text-white shadow-2xl">
+          <section id="nexus-vehicle-controls" aria-label="Simulación de vehículos" className="w-full rounded-xl border border-cyan-900 bg-slate-950/95 p-3 text-white shadow-2xl">
             <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">Tráfico simulado</p>
             <p className="mt-1 text-[11px] text-slate-400">Solo en tu navegador · sin tráfico real</p>
             <div className="mt-3 flex items-center justify-between gap-2 text-xs">
@@ -678,7 +732,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
               <span className="font-semibold tabular-nums">{vehicleSettings.count}</span>
             </div>
             <input
-              type="range" min="5" max="50" step="5"
+              type="range" min="1" max="50" step="1"
               aria-label="Cantidad de vehículos simulados"
               value={vehicleSettings.count}
               onChange={event => updateVehicleSettings({ ...vehicleSettings, count: Number(event.target.value) })}
@@ -700,7 +754,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
             <p className="mt-2 text-[11px] text-slate-400">
               {vehicleStats.available > 0
                 ? `${vehicleStats.active} vehículos · ${vehicleStats.available} recorridos viales disponibles`
-                : "Acércate al mapa para cargar calles"}
+                : scenario ? "Sin recorrido posterior disponible" : "Acércate al mapa para cargar calles"}
             </p>
             <div className="mt-3 flex gap-2">
               <button
@@ -726,32 +780,8 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         )}
       </div>
 
-      {/* Controles táctiles: barra horizontal móvil, posiciones originales en escritorio. */}
-      <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-end gap-2 sm:pointer-events-none sm:inset-x-auto sm:right-16 sm:top-4 sm:flex-col sm:items-end sm:gap-3">
-        <button
-          type="button"
-          onClick={() => toggleZoneRef.current()}
-          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold text-white shadow-lg sm:pointer-events-auto sm:min-h-0 sm:flex-none sm:text-sm ${zoneFixed
-            ? "border-cyan-400 bg-cyan-900/95 hover:bg-cyan-800"
-            : "border-slate-600 bg-slate-950/95 hover:bg-slate-800"}`}
-        >
-          {zoneFixed ? "Explorar zona" : "Fijar zona"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            placingEventRef.current = !placingEventRef.current;
-            setPlacingEvent(placingEventRef.current);
-            setError(null);
-          }}
-          className={`min-h-11 flex-1 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg sm:pointer-events-auto sm:min-h-0 sm:flex-none sm:text-sm ${placingEvent
-            ? "border-amber-400 bg-amber-700 text-white"
-            : "border-slate-600 bg-slate-950/95 text-white hover:bg-slate-800"}`}
-        >
-          {placingEvent ? "Cancelar ubicación" : "+ Registrar incidente"}
-        </button>
-      </div>
-      <div className="pointer-events-none absolute left-3 top-[4.5rem] z-10 max-w-[65%] rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-2 text-white shadow-xl sm:left-4 sm:top-4 sm:max-w-none sm:px-4 sm:py-3">
+
+                <div className="min-w-0 rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-2 text-white shadow-xl sm:px-4 sm:py-3">
         <p className="text-xs font-semibold sm:text-sm">NEXUS · Chihuahua</p>
         <p className="mt-1 text-xs text-slate-400">
           {loading ? "Consultando calles..." : `${roadCount} segmentos dentro del círculo`}
@@ -765,7 +795,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         )}
       </div>
 
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 rounded-xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:left-4 sm:w-80 sm:max-w-[calc(100%-2rem)] sm:p-4">
+      <div className="min-w-0 rounded-xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl sm:p-4">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-cyan-400">NEXUS · Operations</p>
         <h3 className="mt-1 text-xs font-semibold sm:text-sm">Estado de zona</h3>
         <div className="mt-2 grid grid-cols-3 gap-2 sm:mt-3">
@@ -796,26 +826,9 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
           <span className="ml-auto">{zoneFixed ? "Zona fijada" : "Exploración"}</span>
         </div>
       </div>
-      {eventLocation && (
-        <div className="absolute inset-0 z-40 flex items-end bg-slate-950/65 backdrop-blur-[2px] sm:inset-auto sm:bottom-4 sm:right-4 sm:block sm:max-h-[calc(100%-5rem)] sm:w-[min(420px,calc(100%-2rem))] sm:overflow-y-auto sm:rounded-xl sm:bg-transparent sm:shadow-2xl sm:backdrop-blur-none">
-          <EventForm
-            location={eventLocation}
-            segmentIds={eventSegmentIds}
-            reporterName={reporterName}
-            onCancel={() => setEventLocation(null)}
-            onCreated={created => {
-              eventPinsRef.current?.add(created);
-              setEventLocation(null);
-              placingEventRef.current = false;
-              setPlacingEvent(false);
-            }}
-          />
-        </div>
-      )}
 
-      {error && (
-        <div className="absolute inset-x-3 top-32 z-30 rounded-lg border border-red-700 bg-red-950/95 p-3 text-xs text-red-200 shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-auto sm:max-w-sm">{error}</div>
-      )}
+        </div>
+      </aside>
     </div>
   );
 }
