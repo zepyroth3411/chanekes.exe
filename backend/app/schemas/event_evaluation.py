@@ -40,8 +40,11 @@ class Recommendation(BaseModel):
     target_node: str
     action: Literal["review_access", "review_detour", "monitor"]
     note: str
-    decision_source: Literal["rules"]
+    decision_source: Literal["rules", "laya"]
     requires_review: Literal[True]
+    review_priority: Literal["low", "medium", "high", "critical"]
+    policy_reasons: list[str]
+    model_score: float | None = None
 
 class Metrics(BaseModel):
     evaluated_directions: int
@@ -49,11 +52,36 @@ class Metrics(BaseModel):
     recovered_connections: int
 
 class ProviderExecution(BaseModel):
-    status: Literal["not_requested"]
+    status: Literal["not_requested", "not_configured", "skipped", "fallback", "success"]
+    inference_verified: bool = False
+    model: str | None = None
+    reason: str | None = None
+    elapsed_ms: int | None = None
 
 class ModelExecution(BaseModel):
     decision: ProviderExecution
     generator: ProviderExecution
+
+class AdvisoryReport(BaseModel):
+    summary: str
+    computed_summary: str
+    source: Literal["rules", "qwen"]
+    model: str | None = None
+    requires_review: Literal[True]
+    rendering: Literal["grounded_templates_v1"]
+    focus: str
+    focus_source: Literal["rules", "qwen"]
+    execution: ProviderExecution
+
+class NotificationDraft(BaseModel):
+    title: str
+    body: str
+    source: Literal["rules"]
+    review_priority: Literal["low", "medium", "high", "critical"]
+    actions: list[Literal["review_access", "review_detour", "monitor"]]
+    requires_review: Literal[True]
+    delivery_allowed: Literal[False]
+    kind: Literal["scenario_review"]
 
 class EventEvaluationResponse(BaseModel):
     contract_version: Literal["1.0"]
@@ -65,8 +93,12 @@ class EventEvaluationResponse(BaseModel):
     assumptions: list[str]
     selection: list[HypotheticalChange]
     analysis: Analysis
+    rules: list[Recommendation]
     recommendations: list[Recommendation]
-    decision_source: Literal["rules"]
+    decision_source: Literal["rules", "hybrid"]
+    policy_version: str
+    report: AdvisoryReport
+    notification: NotificationDraft
     status: Literal["completed"]
     event_context: dict[str, Any]
     event_revision: str
@@ -74,5 +106,5 @@ class EventEvaluationResponse(BaseModel):
     requires_review: Literal[True]
     model_execution: ModelExecution
     metrics: Metrics
-    model_inference_verified: Literal[False]
+    model_inference_verified: bool
     limitations: list[str]

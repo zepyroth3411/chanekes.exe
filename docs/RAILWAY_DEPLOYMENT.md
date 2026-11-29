@@ -105,3 +105,28 @@ frontend alcanzar el host del backend.
 - La conectividad externa del mapa base OpenFreeMap sigue siendo necesaria
   para mostrar sus mosaicos; el procesamiento vial del Core es local al
   servicio.
+
+## 6. Optional model runtime (integration branch)
+
+Create a third private service nexus-ollama from /ollama using the Dockerfile. One replica, start with 4 vCPU and 4 GB memory, mount a 5 GB volume at /root/.ollama. Check the image tag can be pulled before release. Keep the public domain unset. The startup script downloads qwen3:1.7b; check its ready log and /api/tags before probing.
+
+Core variables:
+
+    NEXUS_GENERATOR_URL=http://nexus-ollama.railway.internal:11434/api/generate
+    NEXUS_ENABLE_MODELS=false
+
+Set NEXUS_OPERATOR_TOKEN to a strong secret only on the private Core. Keep NEXUS_DECISION_URL unset for Hobby. From a private shell, use the operator Bearer token with GET /superintelligence/models and POST /superintelligence/models/probe. A successful probe verifies inference, not recommendation accuracy. Then set NEXUS_ENABLE_MODELS=true and test POST /events/{event_id}/evaluate with actual candidate IDs and use_models=true in the request. Both the server gate and the request opt-in are required. Check report.source=qwen, model_execution.generator.status=success, decision_source=rules, and no state writes. Stop Ollama or remove its URL and confirm rules fallback. Keep the public proxy unchanged; no operator token in browser. Rollback: set NEXUS_ENABLE_MODELS=false. No automatic notification delivery.
+
+The model call may take 30 seconds in addition to graph calculation. Measure latency and memory on real Railway instances. The current Core listener may need dual-stack support depending on private network configuration. Do not deploy before CI and private smoke tests.
+
+### Operator panel (controlled demo only)
+
+The separate /operator route is disabled unless NEXUS_OPERATOR_PANEL=true, a distinct NEXUS_OPERATOR_PASSWORD of at least 20 characters is configured, and the server-only NEXUS_OPERATOR_TOKEN matches Core. Browser Basic authentication uses username operator and the separate password, not the Core token. Use local loopback or a private operator instance accessed over a trusted HTTPS connection; do not enable the panel on the public visitor service. Keep the public proxy unchanged. The route renders escaped server-side HTML, rejects cross-site form submissions, limits input to 16 KiB and forwards only the fixed candidates/evaluation routes. Do not put credentials in NEXT_PUBLIC variables. No polling or automatic evaluation. The panel supports pagination of candidates, explicit selection of up to ten on a page, a shared effect, an empty baseline and optional historical/model execution. Advanced mixed effects and baselines remain available via the private API. No notifications are delivered.
+
+The Core HTTP response deadline is 40 seconds; the panel waits up to 45 seconds per upstream request. A timed-out worker may still run and retains its concurrency slot until completion. This is a response bound, not hard provider cancellation. If real load exceeds the deadline, use a separate job architecture rather than increasing concurrency blindly.
+
+Test the panel locally with a private Core, including unauthorized access, candidate selection, successful evaluation, provider fallback, and unchanged event storage. Container CI now includes the Ollama image; this does not prove model download or runtime inference.
+
+### Grounded report profile
+
+Keep NEXUS_ENABLE_EXPERIMENTAL_DECISION=false and NEXUS_DECISION_URL unset. The operational report uses grounded_templates_v1: Qwen selects a permitted focus, and deterministic templates render all established facts. Verify report.focus_source=qwen and report.rendering=grounded_templates_v1 on a private evaluation. The legacy probe alone does not verify this operational path. Run python -m tools.evaluate_network --workers 2 --count 6 and the specialization suite before activation. Optional OSM enrichment is not required for this release.

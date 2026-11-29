@@ -38,7 +38,7 @@ class EvaluationTests(unittest.TestCase):
         ]
         for p in self.patches:
             p.start()
-        auth = patch.dict("os.environ", {"NEXUS_OPERATOR_TOKEN": "test-only"})
+        auth = patch.dict("os.environ", {"NEXUS_OPERATOR_TOKEN": "test-only", "NEXUS_ENABLE_MODELS": "false"})
         auth.start()
         self.addCleanup(auth.stop)
         self.client = TestClient(app, headers={"Authorization": "Bearer test-only"})
@@ -82,6 +82,39 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(body["decision_source"], "rules")
         self.assertFalse(body["persisted"])
         self.assertEqual((self.dir / "events.json").read_bytes(), original)
+
+    def test_model_summary_and_fallback(self):
+        with patch.dict("os.environ", {"NEXUS_ENABLE_MODELS": "true",
+                   "NEXUS_GENERATOR_URL": "http://localhost:11434/api/generate",
+                   "NEXUS_DECISION_URL": ""}), patch(
+                   "app.services.event_evaluation.collect_event_candidates",
+                   return_value=(["x"], set(), set(), [])), patch(
+                   "app.services.event_evaluation.get_engine", return_value=tiny_graph()), patch(
+                   "app.services.grounded_report.generate_focus", return_value={"focus": "reported_severity"}) as generate:
+            disabled = self.client.post(f"/events/{self.id}/evaluate", json=self.payload())
+            self.assertEqual(disabled.status_code, 200, disabled.text)
+            self.assertEqual(disabled.json()["model_execution"]["generator"]["status"], "not_requested")
+            generate.assert_not_called()
+            payload = {**self.payload(), "use_models": True}
+            with patch.dict("os.environ", {"NEXUS_ENABLE_MODELS": "false"}):
+                blocked = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+                self.assertEqual(blocked.status_code, 200, blocked.text)
+                self.assertEqual(blocked.json()["model_execution"]["generator"]["status"], "not_requested")
+                generate.assert_not_called()
+            result = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+            self.assertEqual(result.status_code, 200, result.text)
+            body = result.json()
+            self.assertEqual(body["report"]["source"], "qwen")
+            self.assertEqual(body["report"]["rendering"], "grounded_templates_v1")
+            self.assertEqual(body["report"]["focus_source"], "qwen")
+            self.assertTrue(body["model_inference_verified"])
+            self.assertEqual(body["decision_source"], "rules")
+            self.assertFalse(body["notification"]["delivery_allowed"])
+            generate.side_effect = OSError("offline")
+            result = self.client.post(f"/events/{self.id}/evaluate", json=payload)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["report"]["source"], "rules")
+            self.assertFalse(result.json()["model_inference_verified"])
 
     def test_unchanged_keeps_non_normal_baseline(self):
         payload = {**self.payload("unchanged"), "baseline": {"x": "blocked"}}
