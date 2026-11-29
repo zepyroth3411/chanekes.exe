@@ -93,6 +93,7 @@ class EventEvaluationResponse(BaseModel):
     assumptions: list[str]
     selection: list[HypotheticalChange]
     analysis: Analysis
+    map_geometry: dict[str, Any] | None = None
     rules: list[Recommendation]
     recommendations: list[Recommendation]
     decision_source: Literal["rules", "hybrid"]
