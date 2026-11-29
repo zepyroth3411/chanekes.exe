@@ -90,7 +90,7 @@ class EvaluationTests(unittest.TestCase):
                    "app.services.event_evaluation.collect_event_candidates",
                    return_value=(["x"], set(), set(), [])), patch(
                    "app.services.event_evaluation.get_engine", return_value=tiny_graph()), patch(
-                   "app.services.generator.generate", return_value="Escenario simulado: revisar el desvio.") as generate:
+                   "app.services.grounded_report.generate_focus", return_value={"focus": "reported_severity"}) as generate:
             disabled = self.client.post(f"/events/{self.id}/evaluate", json=self.payload())
             self.assertEqual(disabled.status_code, 200, disabled.text)
             self.assertEqual(disabled.json()["model_execution"]["generator"]["status"], "not_requested")
@@ -105,6 +105,8 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200, result.text)
             body = result.json()
             self.assertEqual(body["report"]["source"], "qwen")
+            self.assertEqual(body["report"]["rendering"], "grounded_templates_v1")
+            self.assertEqual(body["report"]["focus_source"], "qwen")
             self.assertTrue(body["model_inference_verified"])
             self.assertEqual(body["decision_source"], "rules")
             self.assertFalse(body["notification"]["delivery_allowed"])
