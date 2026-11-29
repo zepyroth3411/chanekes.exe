@@ -13,6 +13,9 @@ def configured(monkeypatch):
 def test_wire_schema(monkeypatch):
     def open_response(request,timeout):
         payload=json.loads(request.data)
+        assert payload["options"]["num_thread"] == 4
+        assert payload["options"]["num_ctx"] == 4096
+        assert payload["keep_alive"] == "30m"
         assert timeout==30 and payload["think"] is False and payload["stream"] is False
         assert payload["format"]["properties"]["focus"]["enum"]==["temporal_review"]
         return io.BytesIO(json.dumps({"model":generator.MODEL,"done":True,
