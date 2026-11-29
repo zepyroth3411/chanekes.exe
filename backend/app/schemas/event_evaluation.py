@@ -67,7 +67,10 @@ class AdvisoryReport(BaseModel):
     computed_summary: str
     source: Literal["rules", "qwen"]
     model: str | None = None
-    requires_review: bool
+    requires_review: Literal[True]
+    rendering: Literal["grounded_templates_v1"]
+    focus: str
+    focus_source: Literal["rules", "qwen"]
     execution: ProviderExecution
 
 class NotificationDraft(BaseModel):
