@@ -27,7 +27,7 @@ interface RoadProperties {
 }
 
 type RoadGeometry = LineString | MultiLineString;
-type Scenario = {geometry:FeatureCollection<RoadGeometry,{kind:string;status:string;segment_id:string}> & {omitted:number};metrics:{evaluated_directions:number;lost_connections:number;recovered_connections:number};source:string;verified:boolean};
+type Scenario = {geometry:FeatureCollection<RoadGeometry,{kind:string;status:string;segment_id:string}> & {omitted:number};metrics:{evaluated_directions:number;lost_connections:number;recovered_connections:number};source:string;verified:boolean;paths?:string[][]};
 function readScenario(): Scenario | null {
   const fragment=window.location.hash;
   if(!fragment.startsWith("#scenario=")||fragment.length>65020)return null;
@@ -35,6 +35,7 @@ function readScenario(): Scenario | null {
     const s=JSON.parse(decodeURIComponent(fragment.slice(10))) as Scenario;
     if(s.geometry?.type!=="FeatureCollection"||!Array.isArray(s.geometry.features)||s.geometry.features.length>120||!s.metrics)return null;
     if(![s.metrics.evaluated_directions,s.metrics.lost_connections,s.metrics.recovered_connections,s.geometry.omitted].every(x=>Number.isSafeInteger(x)&&x>=0))return null;
+    if(s.paths!==undefined&&(!Array.isArray(s.paths)||s.paths.length>20||s.paths.some(p=>!Array.isArray(p)||p.length>120||p.some(id=>typeof id!=="string"||id.length>256))))return null;
     for(const f of s.geometry.features){
       if(f.type!=="Feature"||!["selected","before","after"].includes(f.properties?.kind)||!["LineString","MultiLineString"].includes(f.geometry?.type))return null;
       const lines=f.geometry.type==="LineString"?[f.geometry.coordinates]:f.geometry.coordinates;
@@ -190,6 +191,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
 
   const [scenario,setScenario]=useState<Scenario|null>(null);
   const clearScenarioRef=useRef<()=>void>(()=>{});
+  const [scenarioRoutes,setScenarioRoutes]=useState(0);
   const [zoneFixed, setZoneFixed] = useState(false);
   const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
   const [vehicleSettings, setVehicleSettings] = useState<VehicleSettings>({ running: false, count: 30, speed: 1 });
@@ -449,6 +451,19 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       const source=map.getSource(SCENARIO_SOURCE) as GeoJSONSource|undefined;
       if(!source)return;
       source.setData(value?.geometry??{type:"FeatureCollection",features:[]});
+      const selected=value?.geometry.features.filter(f=>f.properties.kind==="selected")??[];
+      const blocked=new Set(selected.filter(f=>f.properties.status==="blocked").map(f=>f.properties.segment_id));
+      const slowed=new Set(selected.filter(f=>f.properties.status==="congested").map(f=>f.properties.segment_id));
+      const after=value?.geometry.features.filter(f=>f.properties.kind==="after")??null;
+      setScenarioRoutes(vehicles?.setScenario(after,value?.paths,blocked,slowed)??0);
+      if(value){
+        const next={...vehicleSettingsRef.current,running:true,count:8};
+        vehicleSettingsRef.current=next;setVehicleSettings(next);vehicles?.setSettings(next);
+        if(map.getLayer("nexus-demo-vehicle-icons"))map.moveLayer("nexus-demo-vehicle-icons");
+      }else{
+        const next={...vehicleSettingsRef.current,running:false};
+        vehicleSettingsRef.current=next;setVehicleSettings(next);vehicles?.setSettings(next);
+      }
       if(value?.geometry.features.length){
         const bounds=new maplibregl.LngLatBounds();
         for(const f of value.geometry.features){
@@ -567,6 +582,8 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         <p className="mt-2 text-amber-200">Vista local, no modifica calles ni representa tráfico real.</p>
         <p className="mt-2"><span className="text-green-400">Verde: ruta original</span> · <span className="text-amber-400">Ámbar: ruta posterior</span> · <span className="text-red-400">Rojo: cierre</span> · <span className="text-orange-400">Naranja: capacidad reducida</span> · <span className="text-sky-400">Azul: otro efecto</span></p>
         <p className="mt-2">Sentidos: {scenario.metrics.evaluated_directions} · Pérdidas: {scenario.metrics.lost_connections} · Recuperaciones: {scenario.metrics.recovered_connections}</p>
+        <p className="mt-2">{scenarioRoutes>0?(scenario.paths?"Recorridos completos animados: "+scenarioRoutes:"Movimiento ilustrativo por tramo: "+scenarioRoutes):"Sin recorrido posterior completo disponible para animar."}</p>
+        <button type="button" disabled={!scenarioRoutes} onClick={()=>updateVehicleSettings({...vehicleSettings,running:!vehicleSettings.running})} className="mt-2 rounded bg-cyan-700 px-3 py-1 disabled:opacity-40">{vehicleSettings.running?"Pausar vehículos":"Animar vehículos"}</button>
         <p className="mt-1">Enfoque: {scenario.source==="qwen"&&scenario.verified?"Qwen · inferencia verificada":"Reglas"}</p>
         {scenario.geometry.omitted>0&&<p className="text-amber-300">Vista parcial: {scenario.geometry.omitted} geometrías omitidas.</p>}
         <a href="/operator" className="mt-2 inline-block text-cyan-300 underline">Volver a evaluación</a>
@@ -643,7 +660,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
               </button>
             </div>
             <p className="mt-2 text-[10px] leading-relaxed text-amber-200">
-              Prototipo: movimientos ficticios sobre geometrías viales. Todavía sin semáforos, congestión ni desvíos por incidentes.
+              {scenario ? "Animación ilustrativa sobre los tramos posteriores evaluados; no mide demanda ni velocidad real." : "Prototipo: movimientos ficticios sobre geometrías viales. Sin semáforos ni congestión real."}
             </p>
           </section>
         )}

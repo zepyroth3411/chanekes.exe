@@ -136,6 +136,9 @@ export function createVehicleSimulation(
   });
   let network = buildRoadNetwork([]);
   let cars: Car[] = [];
+  let scenarioPaths: Edge[][] | null = null;
+  let slowSegments = new Set<string>();
+  let normalRoads: VehicleRoad[] = [];
   let settings: VehicleSettings = { running: false, count: 30, speed: 1 };
   let frame = 0;
   let last = 0;
@@ -147,6 +150,7 @@ export function createVehicleSimulation(
     return seed / 4294967296;
   }
   function route(): Edge[] {
+    if (scenarioPaths !== null) return scenarioPaths.length ? scenarioPaths[Math.floor(random()*scenarioPaths.length)] : [];
     if (!network.edges.length) return [];
     const first = network.edges[Math.floor(random() * network.edges.length)];
     const path = [first];
@@ -175,14 +179,14 @@ export function createVehicleSimulation(
       cars = Array.from({ length: settings.count }, (_, index) => spawn(index))
         .filter((car): car is Car => car !== null);
     }
-    onStats({ active: cars.length, available: network.edges.length });
+    onStats({ active: cars.length, available: scenarioPaths===null?network.edges.length:scenarioPaths.length });
     draw();
   }
   function draw() {
     if (destroyed || !map.getSource(SOURCE)) return;
     const collection: FeatureCollection<GeoPoint> = {
       type: "FeatureCollection",
-      features: cars.filter(car => inCircle(car.position)).map(car => ({
+      features: cars.filter(car => scenarioPaths !== null || inCircle(car.position)).map(car => ({
         type: "Feature",
         properties: {
           id: car.id,
@@ -202,7 +206,7 @@ export function createVehicleSimulation(
       const step = dt * METERS_PER_SECOND * settings.speed;
       for (let index = 0; index < cars.length; index++) {
         let car = cars[index];
-        let budget = step;
+        let budget = step * (slowSegments.has(car.path[car.edgeIndex].segmentId) ? 0.4 : 1);
         while (budget > 0 && car) {
           const edge = car.path[car.edgeIndex];
           const remaining = edge.total - car.distance;
@@ -238,9 +242,50 @@ export function createVehicleSimulation(
   frame = requestAnimationFrame(tick);
   return {
     setRoads(features: VehicleRoad[]) {
+      normalRoads = features;
+      if(scenarioPaths !== null) return;
       network = buildRoadNetwork(features);
       seed = 34851;
       refill();
+    },
+    setScenario(features: VehicleRoad[] | null, paths: string[][] | undefined, blocked: Set<string>, slowed: Set<string>) {
+      slowSegments = slowed;
+      if(features === null){
+        scenarioPaths = null;
+        network = buildRoadNetwork(normalRoads);
+      } else {
+        network = buildRoadNetwork(features.filter(f=>!blocked.has(f.properties.segment_id)));
+        const byId = new Map<string,Edge[]>();
+        for(const edge of network.edges){
+          const group=byId.get(edge.segmentId)??[];
+          group.push(edge);byId.set(edge.segmentId,group);
+        }
+        function reverse(edge:Edge):Edge{
+          const coordinates=[...edge.coordinates].reverse();
+          return {...edge,coordinates,lengths:[...edge.lengths].reverse(),endKey:key(coordinates[coordinates.length-1])};
+        }
+        function ordered(ids:string[]):Edge[] | null {
+          if(!ids.length||ids.length>120)return null;
+          const first=byId.get(ids[0]);
+          if(first?.length!==1)return null;
+          for(const start of [first[0],reverse(first[0])]){
+            const result=[start];
+            for(const id of ids.slice(1)){
+              const options=byId.get(id);
+              if(options?.length!==1)break;
+              const edge=options[0],last=result[result.length-1].endKey;
+              if(key(edge.coordinates[0])===last)result.push(edge);
+              else if(edge.endKey===last)result.push(reverse(edge));
+              else break;
+            }
+            if(result.length===ids.length)return result;
+          }
+          return null;
+        }
+        scenarioPaths=paths===undefined?network.edges.map(e=>[e]):paths.map(ordered).filter((x):x is Edge[]=>x!==null);
+      }
+      seed=34851;refill();
+      return scenarioPaths?.length??0;
     },
     setSettings(next: VehicleSettings) {
       const count = Math.max(1, Math.min(MAX_COUNT, Math.round(next.count)));
