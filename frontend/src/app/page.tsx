@@ -209,7 +209,7 @@ export default function Home() {
         </div>
 
         {/* Visualización geográfica */}
-        <div className="relative h-[min(74svh,740px)] min-h-[480px] overflow-hidden rounded-xl border border-slate-800 bg-slate-900 sm:h-[550px]">
+        <div className="relative h-[min(86svh,820px)] min-h-[620px] overflow-hidden rounded-xl border border-slate-800 bg-slate-900 md:h-[min(78svh,760px)] md:min-h-[550px]">
           <UrbanMap reporterName={visitorName ?? ""} />
         </div>
       </section>
