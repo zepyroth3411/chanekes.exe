@@ -238,6 +238,8 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       bearing: 0,
     });
     mapRef.current = map;
+    const sizeObserver = new ResizeObserver(() => { if (!disposed) map.resize(); });
+    sizeObserver.observe(containerRef.current);
     map.addControl(new maplibregl.NavigationControl(), "top-right");
 
     function circleRadius(): number {
@@ -613,6 +615,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
       choosePublicationRef.current=()=>{};
       window.removeEventListener("hashchange",applyScenario);
       clearScenarioRef.current=()=>{};
+      sizeObserver.disconnect();
       map.remove();
       if (mapRef.current === map) mapRef.current = null;
     };
@@ -627,7 +630,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
   return (
     <div className="nexus-map flex h-full w-full min-w-0 flex-col gap-0 bg-slate-950 md:flex-row">
       <div className="relative min-h-[260px] min-w-0 flex-1 overflow-hidden">
-      <div ref={containerRef} className="absolute inset-0" />
+      <div ref={containerRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
       {/* The map overlays stay inside the geographic canvas, with controls outside it. */}
             {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
       <div
