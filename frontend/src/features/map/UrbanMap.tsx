@@ -570,7 +570,7 @@ export default function UrbanMap({ reporterName }: { reporterName: string }) {
         <p className="mt-1">Enfoque: {scenario.source==="qwen"&&scenario.verified?"Qwen · inferencia verificada":"Reglas"}</p>
         {scenario.geometry.omitted>0&&<p className="text-amber-300">Vista parcial: {scenario.geometry.omitted} geometrías omitidas.</p>}
         <a href="/operator" className="mt-2 inline-block text-cyan-300 underline">Volver a evaluación</a>
-      </section>
+      </section>}
 
       {/* La circunferencia geográfica crece al acercar zoom si está fijada. */}
       <div
