@@ -4,7 +4,7 @@ from math import isfinite
 from time import monotonic
 import os
 
-from app.services import decision, generator
+from app.services import decision, generator, grounded_report
 from app.services.decision_specialization import specialized_rules, eligible, LEVELS, ACTION_LEVELS
 from app.services.model_event_context import project
 from app.services.notification_generator import scenario_draft
@@ -21,7 +21,9 @@ def coordinate(analysis, event_context, *, use_models=False, chooser=None, runne
     endpoint = os.getenv("NEXUS_DECISION_URL")
     if use_models:
         state = {"status":"not_configured", "inference_verified":False}
-        if endpoint:
+        if endpoint and not decision.experimental_enabled():
+            state = {"status":"skipped","reason":"experimental_disabled","inference_verified":False}
+        elif endpoint:
             candidates = [i for i,(item,rec) in enumerate(zip(analysis["results"], recs, strict=True))
                           if eligible(item,rec,context)]
             if not candidates:
@@ -51,7 +53,7 @@ def coordinate(analysis, event_context, *, use_models=False, chooser=None, runne
                     decision.SLOT.release()
                     state["elapsed_ms"] = round((monotonic()-started)*1000)
     started = monotonic()
-    report = generator.report(analysis, decisions, runner=runner, event_context=context, use_model=use_models)
+    report = grounded_report.report(analysis, decisions, context, runner=runner, use_model=use_models)
     generator_state = dict(report["execution"])
     if generator_state["status"] in ("success","fallback"):
         generator_state["elapsed_ms"] = round((monotonic()-started)*1000)
