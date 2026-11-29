@@ -8,7 +8,7 @@ import os
 import json
 from time import monotonic
 from app.services.superintelligence import EvaluationBudgetExceeded
-from app.services.roads import MASTER_GRAPH, MASTER_GEOJSON
+from app.services.roads import MASTER_GRAPH, MASTER_GEOJSON, get_master_feature_by_id
 from uuid import UUID
 from datetime import datetime, timezone
 from app.services.observations import list_for_event
@@ -69,6 +69,35 @@ def graph_revision():
 
 class EventOutsideScope(ValueError):
     pass
+
+
+def scenario_geometry(analysis, selected_states):
+    """Bounded, read-only geometry for a local scenario preview."""
+    groups = {"selected": set(selected_states), "before": set(), "after": set()}
+    for row in analysis["results"]:
+        for kind in ("before", "after"):
+            if row[kind]:
+                groups[kind].update(row[kind]["segment_ids"])
+    features = []
+    omitted = 0
+    for kind, ids in groups.items():
+        for segment_id in sorted(ids):
+            if len(features) >= 120:
+                omitted += 1
+                continue
+            feature = get_master_feature_by_id(segment_id)
+            geometry = feature.get("geometry") if feature else None
+            if not geometry or geometry.get("type") not in ("LineString", "MultiLineString"):
+                omitted += 1
+                continue
+            item = {"type": "Feature", "geometry": geometry, "properties": {
+                "kind": kind, "status": selected_states.get(segment_id, "normal"),
+                "segment_id": segment_id}}
+            if len(json.dumps(features + [item], separators=(",", ":"))) > 24000:
+                omitted += 1
+                continue
+            features.append(item)
+    return {"type": "FeatureCollection", "features": features, "omitted": omitted}
 
 
 def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | None:
@@ -137,6 +166,7 @@ def evaluate_event(event_id: UUID, request: EventEvaluationRequest) -> dict | No
         ],
         "selection": [c.model_dump() for c in request.changes],
         "analysis": analysis,
+        "map_geometry": scenario_geometry(analysis, selected_states),
         "rules": coordinated["rules"],
         "recommendations": coordinated["recommendations"],
         "decision_source": coordinated["decision_source"],
