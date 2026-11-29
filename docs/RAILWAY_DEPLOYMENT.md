@@ -126,3 +126,7 @@ The separate /operator route is disabled unless NEXUS_OPERATOR_PANEL=true, a dis
 The Core HTTP response deadline is 40 seconds; the panel waits up to 45 seconds per upstream request. A timed-out worker may still run and retains its concurrency slot until completion. This is a response bound, not hard provider cancellation. If real load exceeds the deadline, use a separate job architecture rather than increasing concurrency blindly.
 
 Test the panel locally with a private Core, including unauthorized access, candidate selection, successful evaluation, provider fallback, and unchanged event storage. Container CI now includes the Ollama image; this does not prove model download or runtime inference.
+
+### Grounded report profile
+
+Keep NEXUS_ENABLE_EXPERIMENTAL_DECISION=false and NEXUS_DECISION_URL unset. The operational report uses grounded_templates_v1: Qwen selects a permitted focus, and deterministic templates render all established facts. Verify report.focus_source=qwen and report.rendering=grounded_templates_v1 on a private evaluation. The legacy probe alone does not verify this operational path. Run python -m tools.evaluate_network --workers 2 --count 6 and the specialization suite before activation. Optional OSM enrichment is not required for this release.
