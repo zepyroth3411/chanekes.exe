@@ -63,6 +63,7 @@ def test_http(monkeypatch, operator_client):
 
 def test_probe(monkeypatch, operator_client):
     from app.services import decision, generator
+    monkeypatch.setenv("NEXUS_ENABLE_EXPERIMENTAL_DECISION", "true")
     monkeypatch.setenv("NEXUS_DECISION_URL", "http://localhost:11435/api/decide")
     monkeypatch.setenv("NEXUS_GENERATOR_URL", "http://localhost:11434/api/generate")
     monkeypatch.setattr(decision, "choose", lambda *args: ("monitor", 0.9))
@@ -88,3 +89,12 @@ def test_probe_offline(monkeypatch, operator_client):
     assert result["decision"]["status"] == "not_configured"
     assert result["generator"]["status"] == "error"
     assert result["generator"]["inference_verified"] is False
+
+
+def test_experimental_disabled(monkeypatch, operator_client):
+    monkeypatch.setenv("NEXUS_DECISION_URL", "http://localhost:11435/api/decide")
+    monkeypatch.delenv("NEXUS_ENABLE_EXPERIMENTAL_DECISION", raising=False)
+    monkeypatch.delenv("NEXUS_GENERATOR_URL", raising=False)
+    response = operator_client.post("/superintelligence/models/probe")
+    assert response.status_code == 200
+    assert response.json()["decision"]["reason"] == "experimental_disabled"
