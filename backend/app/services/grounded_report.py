@@ -38,8 +38,8 @@ def generate_focus(facts, endpoint):
         "prompt": json.dumps(facts, ensure_ascii=False),
         "format": {"type":"object","properties":{"focus":{"type":"string","enum":choices}},
                    "required":["focus"],"additionalProperties":False},
-        "options": {"temperature":0.0,"num_ctx":4096,"num_predict":64},
-        "keep_alive":"5m",
+        "options": {"temperature":0.0,"num_ctx":4096,"num_thread":4,"num_predict":64},
+        "keep_alive":"30m",
     }
     req = Request(endpoint, data=json.dumps(payload).encode(), headers={"Content-Type":"application/json"}, method="POST")
     with urlopen(req, timeout=30) as response:
