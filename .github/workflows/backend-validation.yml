@@ -13,6 +13,7 @@ on:
 jobs:
   validate-core:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
@@ -33,6 +34,10 @@ jobs:
         run: python -m tools.evaluate_specialization
       - name: Master network smoke
         run: python -m tools.evaluate_network --workers 2 --count 6
+      - name: Source metadata audit
+        run: python -m tools.audit_osm --output "$RUNNER_TEMP/nexus-osm-metadata.json"
+      - name: Verify optional metadata enrichment
+        run: python -m tools.verify_osm_enrichment "$RUNNER_TEMP/nexus-osm-metadata.json"
       - name: Dockerfile checks
         run: |
           test -f Dockerfile
