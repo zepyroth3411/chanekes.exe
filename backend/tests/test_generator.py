@@ -49,6 +49,9 @@ def test_structured_response(monkeypatch):
         assert payload["model"] == "qwen3:1.7b"
         assert payload["think"] is False
         assert payload["format"]["required"] == ["summary"]
+        assert payload["options"]["num_thread"] == 4
+        assert payload["options"]["num_ctx"] == 4096
+        assert payload["keep_alive"] == "30m"
         assert timeout == 30
         return io.BytesIO(json.dumps({
             "done": True, "model": generator.MODEL,
